@@ -1,0 +1,154 @@
+'use strict';
+const crypto = require('crypto');
+const fs = require('fs');
+const fsp = require('fs/promises');
+const path = require('path');
+const net = require('net');
+const { pipeline } = require('stream/promises');
+const { Readable, Transform } = require('stream');
+const P = require('./paths');
+
+const UA = 'CraftDock/1.0 (self-hosted minecraft panel)';
+
+const id = (n = 8) => crypto.randomBytes(n).toString('hex');
+const token = (n = 32) => crypto.randomBytes(n).toString('base64url');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- HTTP mit Speicher- und Datei-Cache ----------
+const memCache = new Map();
+async function fetchJson(url, { ttl = 10 * 60e3, headers = {}, text = false } = {}) {
+  const hit = memCache.get(url);
+  if (hit && Date.now() - hit.t < ttl) return hit.v;
+  let res;
+  try {
+    res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status} bei ${url}`);
+    const v = text ? await res.text() : await res.json();
+    memCache.set(url, { t: Date.now(), v });
+    diskCacheWrite(url, v);
+    return v;
+  } catch (e) {
+    // Offline-Fallback: letzte bekannte Antwort verwenden
+    if (hit) return hit.v;
+    const disk = diskCacheRead(url);
+    if (disk !== undefined) return disk;
+    throw e;
+  }
+}
+function cacheFile(url) {
+  return path.join(P.cache, 'http-' + crypto.createHash('sha1').update(url).digest('hex') + '.json');
+}
+function diskCacheWrite(url, v) {
+  fs.writeFile(cacheFile(url), JSON.stringify(v), () => {});
+}
+function diskCacheRead(url) {
+  try { return JSON.parse(fs.readFileSync(cacheFile(url), 'utf8')); } catch { return undefined; }
+}
+
+// Datei herunterladen, mit Fortschritt und optionaler Prüfsumme
+async function download(url, dest, { onProgress, sha256, sha1, sha512, headers = {} } = {}) {
+  await fsp.mkdir(path.dirname(dest), { recursive: true });
+  const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, redirect: 'follow' });
+  if (!res.ok) throw new Error(`Download fehlgeschlagen (HTTP ${res.status}): ${url}`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  let done = 0;
+  let last = 0;
+  const algo = sha256 ? 'sha256' : sha512 ? 'sha512' : sha1 ? 'sha1' : null;
+  const hash = algo ? crypto.createHash(algo) : null;
+  const tmp = dest + '.part';
+  const counter = new Transform({
+    transform(chunk, _e, cb) {
+      done += chunk.length;
+      if (hash) hash.update(chunk);
+      const now = Date.now();
+      if (onProgress && now - last > 150) { last = now; onProgress(done, total); }
+      cb(null, chunk);
+    },
+  });
+  await pipeline(Readable.fromWeb(res.body), counter, fs.createWriteStream(tmp));
+  if (onProgress) onProgress(done, total || done);
+  if (hash) {
+    const got = hash.digest('hex');
+    const want = (sha256 || sha512 || sha1).toLowerCase();
+    if (got !== want) {
+      await fsp.rm(tmp, { force: true });
+      throw new Error(`Prüfsumme stimmt nicht für ${path.basename(dest)}`);
+    }
+  }
+  await fsp.rename(tmp, dest);
+  return dest;
+}
+
+function hashFile(file, algo = 'sha1') {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash(algo);
+    fs.createReadStream(file).on('data', (d) => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', reject);
+  });
+}
+
+// ---------- Ports ----------
+function portFree(port, host = '0.0.0.0', udp = false) {
+  if (udp) {
+    return new Promise((resolve) => {
+      const s = require('dgram').createSocket('udp4');
+      s.once('error', () => resolve(false));
+      s.bind(port, host, () => s.close(() => resolve(true)));
+    });
+  }
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.once('error', () => resolve(false));
+    s.listen(port, host, () => s.close(() => resolve(true)));
+  });
+}
+
+// ---------- Größen ----------
+async function dirSize(dir) {
+  let total = 0;
+  let stack = [dir];
+  while (stack.length) {
+    const d = stack.pop();
+    let ents;
+    try { ents = await fsp.readdir(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of ents) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) stack.push(p);
+      else if (e.isFile()) { try { total += (await fsp.stat(p)).size; } catch {} }
+    }
+  }
+  return total;
+}
+
+// Sicherer Pfad innerhalb eines Wurzelverzeichnisses
+function safeJoin(root, rel = '') {
+  const clean = String(rel).replace(/\\/g, '/').replace(/^\/+/, '');
+  const full = path.resolve(root, clean);
+  const r = path.resolve(root);
+  if (full !== r && !full.startsWith(r + path.sep)) throw Object.assign(new Error('Ungültiger Pfad'), { status: 400 });
+  return full;
+}
+
+// Filter für tar beim Entpacken fremder Archive (Dateimanager, Backups, Import): nur normale Dateien und Ordner – keine
+// Hard-/Symlinks oder Gerätedateien, über die ein präpariertes Archiv aus dem Zielordner ausbrechen könnte.
+const TAR_PLAIN = new Set(['File', 'OldFile', 'ContiguousFile', 'Directory']);
+const tarPlainOnly = (_p, entry) => !entry || !entry.type || TAR_PLAIN.has(entry.type);
+
+function cmpVersion(a, b) {
+  const pa = String(a).split(/[.\-+]/).map((x) => (isNaN(x) ? x : Number(x)));
+  const pb = String(b).split(/[.\-+]/).map((x) => (isNaN(x) ? x : Number(x)));
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i], y = pb[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (x === y) continue;
+    if (typeof x === 'number' && typeof y === 'number') return x - y;
+    return String(x).localeCompare(String(y));
+  }
+  return 0;
+}
+
+class HttpError extends Error {
+  constructor(status, msg) { super(msg); this.status = status; }
+}
+
+module.exports = { UA, id, token, sleep, fetchJson, download, hashFile, portFree, dirSize, safeJoin, tarPlainOnly, cmpVersion, HttpError };

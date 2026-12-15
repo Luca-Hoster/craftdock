@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CraftDock</title>
+  <meta name="description" content="CraftDock – Minecraft Server Hosting Panel">
+  <meta name="theme-color" content="#0A1113">
+  <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/app.css">
+  <script>
+    // Theme sofort setzen (kein Aufblitzen)
+    try {
+      var p = JSON.parse(localStorage.getItem('cd-prefs') || '{}');
+      var t = p.theme || 'dark';
+      if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+      else if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('auto-dark');
+      if (p.accent && p.accentRgb) { document.documentElement.style.setProperty('--accent', p.accent); document.documentElement.style.setProperty('--accent-rgb', p.accentRgb); }
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <div class="backdrop"></div>
+  <div id="root"></div>
+  <noscript>CraftDock requires JavaScript. · CraftDock benötigt JavaScript.</noscript>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+// Gemeinsame Bausteine für Server-Ansichten
+import { h, ic, statusBadge, bytes, num, toastError, menu, confirm } from '../ui.js';
+import { api } from '../api.js';
+import { S } from '../state.js';
+import { go } from '../app.js';
+import { tpsColor } from '../chart.js';
+
+// Ohne eigenes Icon: das CraftDock-Logo (wie in der Minecraft-Serverliste) – ein eigenes Icon ersetzt es (1.6.0)
+export function serverIcon(s, cls = '') {
+  const el = h('div.server-icon.default-icon' + (cls ? '.' + cls : ''), {}, h('img', { src: '/img/server-icon.png', alt: '' }));
+  const img = new Image();
+  img.onload = () => { el.textContent = ''; el.classList.remove('default-icon'); el.append(img); };
+  img.src = `/api/servers/${s.id}/icon?v=${s.iconV || 0}`;
+  return el;
+}
+
+// Rückfrage vor Update / Software-Wechsel: mit oder ohne Sicherheits-Backup?
+// Ergebnis: null = abgebrochen, sonst { backup: true|false }
+export async function askBackup(title, text, ok = 'Installieren') {
+  const r = await confirm({ title, text, ok, icon: 'arrowUp', check: { label: 'Vorher Backup erstellen (empfohlen – damit kannst du jederzeit zurück)', value: true } });
+  return r ? { backup: !!r.checked } : null;
+}
+
+// Update-Hinweis anzeigen? Nur für Benutzer, die updaten dürfen, und nicht, wenn er für diesen Build ausgeblendet wurde
+export const showUpdate = (s) => !!(s.updateAvailable && (s.perms || []).includes('settings') && String(s.updateDismissed || '') !== String(s.updateAvailable.build));
+
+// Adresse zum Verbinden: eigene Adresse (Alias aus den Server-Einstellungen) oder automatisch
+export function serverAddress(s) {
+  if (s.address) return s.address;
+  const host = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? 'localhost' : location.hostname;
+  return `${host}${s.port === 25565 ? '' : ':' + s.port}`;
+}
+
+export function loaderLogo(l, size = 32) {
+  const label = { vanilla: 'V', paper: 'P', purpur: 'Pu', folia: 'Fo', leaf: 'L', spigot: 'S', fabric: 'Fa', quilt: 'Q', forge: 'F', neoforge: 'N', mohist: 'M', arclight: 'A', sponge: 'Sp', velocity: 'Ve', waterfall: 'W', bungeecord: 'B', custom: 'J' }[l.id] || l.name[0];
+  return h('div.loader-logo', { style: { background: `linear-gradient(145deg, ${l.color}, color-mix(in srgb, ${l.color} 60%, black))`, width: size + 'px', height: size + 'px', fontSize: size * 0.4 + 'px' } }, label);
+}
+
+export function tpsText(t) { return t == null ? '–' : num(t, 1); }
+
+export async function power(s, action, btn) {
+  try {
+    if (action === 'kill') {
+      const ok = await confirm({ title: 'Prozess hart beenden?', text: 'Der Server wird sofort beendet, ohne zu speichern. Nur verwenden, wenn er nicht mehr reagiert.', ok: 'Beenden', danger: true });
+      if (!ok) return;
+    }
+    if (btn) btn.classList.add('loading');
+    await api.post(`/servers/${s.id}/power`, { action });
+  } catch (e) { toastError(e); } finally { if (btn) btn.classList.remove('loading'); }
+}
+
+// Start/Stop-Knöpfe je nach Zustand
+export function powerButtons(s, { size = '' } = {}) {
+  const sz = size ? '.' + size : '';
+  if (!(s.perms || []).includes('power')) return h('span');
+  const st = s.state;
+  const wrap = h('div.btn-group');
+  // Beschriftung als eigenes Element: oben in der Server-Ansicht am Handy nur das Symbol (CSS .btn-label)
+  const lbl = (t) => h('span.btn-label', {}, t);
+  if (['offline', 'crashed', 'sleeping'].includes(st)) {
+    const b = h('button.btn.green' + sz, { title: 'Starten', onclick: (e) => { e.stopPropagation(); power(s, 'start', b); }, disabled: !s.installed }, ic('play'), lbl('Starten'));
+    wrap.append(b);
+  } else if (st === 'online' || st === 'starting') {
+    const r = h('button.btn.tinted' + sz, { title: 'Neustart', onclick: (e) => { e.stopPropagation(); power(s, 'restart', r); } }, ic('restart'), lbl('Neustart'));
+    const x = h('button.btn.tinted.red' + sz, { title: 'Stoppen', onclick: (e) => { e.stopPropagation(); power(s, 'stop', x); } }, ic('stop'), lbl('Stoppen'));
+    wrap.append(r, x);
+  } else if (st === 'stopping') {
+    wrap.append(h('button.btn.tinted.red' + sz, { title: 'Kill', onclick: (e) => { e.stopPropagation(); power(s, 'kill'); } }, ic('skull'), lbl('Kill')));
+  } else if (st === 'installing') {
+    wrap.append(h('button.btn' + sz, { disabled: true }, 'Installiert …'));
+  }
+  return wrap;
+}
+
+export function statTile(label, iconName, color) {
+  const value = h('div.stat-value', {}, '–');
+  const sub = h('div.stat-sub', {}, ' ');
+  const spark = h('div.spark');
+  const el = h('div.card.stat-card', {}, h('div.stat', {}, h('div.stat-label', {}, h('span', { style: { color: `var(${color})`, display: 'flex' } }, ic(iconName)), label), value, sub), spark);
+  return { el, value, sub, spark };
+}
+
+export { tpsColor };

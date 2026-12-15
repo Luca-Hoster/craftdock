@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- CraftDock Cloud – App-Symbol: „C“ als Liegeplatz, ein Block (Leuchtfeuer) dockt an -->
+  <rect width="64" height="64" rx="15" fill="#132023"/>
+  <rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#AACDC8" stroke-opacity=".14"/>
+  <g transform="translate(6.4 6.4) scale(.8)">
+    <path d="M46 11H21.5A10.5 10.5 0 0 0 11 21.5v21A10.5 10.5 0 0 0 21.5 53H46" fill="none" stroke="#E7EFEE" stroke-width="10" stroke-linecap="square"/>
+    <rect x="31" y="23" width="18" height="18" rx="3.5" fill="#EDB458"/>
+    <rect x="52" y="29" width="7" height="6" rx="2" fill="#EDB458" opacity=".45"/>
+  </g>
+</svg>

@@ -1,0 +1,8 @@
+# Zeilenenden fest: Shell-Skripte müssen auf Linux LF haben, auch wenn unter Windows geklont wird
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.woff2 binary
