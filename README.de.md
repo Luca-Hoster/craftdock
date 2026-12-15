@@ -6,6 +6,26 @@ CraftDock ist ein modernes Web-Panel, mit dem du Minecraft-Server auf deinem eig
 Es installiert sich als Systemdienst auf Debian 12 / Ubuntu, läuft komplett auf deiner Hardware und
 braucht kein fremdes Konto und keinen Cloud-Dienst. Die Oberfläche gibt es auf **Deutsch und Englisch**.
 
+![CraftDock Übersicht](docs/screenshots/overview.png)
+
+## Schnellinstallation
+
+Auf einem frischen Debian-12- oder Ubuntu-Server als root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Luca-Hoster/craftdock/main/install.sh | sudo bash
+```
+
+Fertig – am Ende erscheint ein Einrichtungslink für den Browser. Details und Optionen weiter unten.
+
+## Screenshots
+
+| Server-Übersicht | Live-Konsole |
+|---|---|
+| ![Server-Übersicht](docs/screenshots/server.png) | ![Konsole](docs/screenshots/console.png) |
+| **Add-ons von Modrinth** | **Server erstellen** |
+| ![Add-ons](docs/screenshots/addons.png) | ![Server erstellen](docs/screenshots/create.png) |
+
 ## Funktionen
 
 - **Alle wichtigen Server-Softwares, live aus den offiziellen Quellen:** Vanilla (inkl. Snapshots),
@@ -42,8 +62,15 @@ braucht kein fremdes Konto und keinen Cloud-Dienst. Die Oberfläche gibt es auf 
 
 ## Installation (Debian / Ubuntu)
 
-Code herunterladen (grüner Knopf **Code** → *Download ZIP*, oder `git clone`), den Ordner auf den Server
-kopieren und darin als root ausführen:
+**Mit einer Zeile (empfohlen)** – lädt die neueste Version von GitHub und installiert sie:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Luca-Hoster/craftdock/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Luca-Hoster/craftdock/main/install.sh | sudo bash -s -- --port 8443 --de   # mit Optionen
+```
+
+**Oder von Hand:** Code herunterladen (grüner Knopf **Code** → *Download ZIP*, oder `git clone`), den
+Ordner auf den Server kopieren und darin als root ausführen:
 
 ```bash
 sudo bash scripts/install-debian.sh            # Panel auf Port 8080
@@ -58,7 +85,7 @@ Sprache der Skript-Ausgabe: `--de` oder `--en` (sonst nach Systemsprache).
 
 ### Aktualisieren
 
-Neue Version herunterladen und denselben Befehl noch einmal ausführen. Server, Welten, Backups und
+Denselben Befehl noch einmal ausführen (die Ein-Zeilen-Installation holt immer die neueste Version). Server, Welten, Backups und
 Benutzer bleiben erhalten; die vorherige Programmversion landet in `/opt/craftdock/previous-<zeit>`.
 Danach den Browser einmal mit Strg+F5 neu laden.
 

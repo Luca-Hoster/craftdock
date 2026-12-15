@@ -7,6 +7,26 @@ It installs itself as a system service on Debian 12 / Ubuntu, runs entirely on y
 does not depend on any external account or cloud service. The interface is available in **English and
 German**.
 
+![CraftDock overview](docs/screenshots/overview.png)
+
+## Quick install
+
+On a fresh Debian 12 or Ubuntu server, as root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Luca-Hoster/craftdock/main/install.sh | sudo bash
+```
+
+That's it – at the end you get a setup link for your browser. Details and options below.
+
+## Screenshots
+
+| Server dashboard | Live console |
+|---|---|
+| ![Server dashboard](docs/screenshots/server.png) | ![Console](docs/screenshots/console.png) |
+| **Add-ons from Modrinth** | **Create a server** |
+| ![Add-ons](docs/screenshots/addons.png) | ![Create server](docs/screenshots/create.png) |
+
 ## Features
 
 - **Every major server software, loaded live from the official sources:** Vanilla (incl. snapshots),
@@ -42,8 +62,15 @@ German**.
 
 ## Installation (Debian / Ubuntu)
 
-Download the code (green **Code** button → *Download ZIP*, or `git clone`), copy the folder to your
-server and run as root inside it:
+**One line (recommended)** – downloads the latest release from GitHub and installs it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Luca-Hoster/craftdock/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Luca-Hoster/craftdock/main/install.sh | sudo bash -s -- --port 8443 --en   # with options
+```
+
+**Or manually:** download the code (green **Code** button → *Download ZIP*, or `git clone`), copy the
+folder to your server and run as root inside it:
 
 ```bash
 sudo bash scripts/install-debian.sh            # panel on port 8080
@@ -58,7 +85,7 @@ Language of the script output: `--en` or `--de` (otherwise taken from the system
 
 ### Updating
 
-Download the new version and run the same command again. Your servers, worlds, backups and users are
+Run the same command again (the one-liner always fetches the latest release). Your servers, worlds, backups and users are
 kept; the previous program version is moved to `/opt/craftdock/previous-<time>`. Afterwards reload the
 browser once with Ctrl+F5.
 
