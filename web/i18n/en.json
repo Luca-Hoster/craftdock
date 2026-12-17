@@ -636,6 +636,7 @@
  "Countdown im Chat, nur wenn jemand online ist": "Countdown in chat, only when someone is online",
  "CPU begrenzt auf {0} Kerne (Nr. {1})": "CPU limited to {0} cores (no. {1})",
  "CPU-Auslastung": "CPU usage",
+ "CPU-Begrenzung nicht möglich – Server startet ohne Grenze": "CPU limit not possible – server starts without a limit",
  "CPU-Kerne": "CPU cores",
  "CPU-Kerne geändert": "CPU cores changed",
  "CPU-Kerne konnten nicht umgestellt werden: {0}": "CPU cores could not be changed: {0}",

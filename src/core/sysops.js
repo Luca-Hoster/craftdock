@@ -46,6 +46,8 @@ function applyPending(log = console.log) {
   } catch (e) {
     log('[CraftDock] Ausstehende Operation fehlgeschlagen: ' + e.message);
   }
+  // 1.7.7: neuer Datenordner nur für CraftDock lesbar (wie nach der Installation, vorher 755 = für alle lesbar)
+  if (process.platform !== 'win32') { try { fs.chmodSync(data, 0o750); } catch {} }
   return op;
 }
 
