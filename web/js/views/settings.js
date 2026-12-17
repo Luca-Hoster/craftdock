@@ -150,6 +150,7 @@ const VIEWS = {
       group(setting('Standardsprache', 'Für die Anmeldeseite, neue Benutzer und Discord-Nachrichten. Jeder kann seine eigene Sprache unter Darstellung wählen.', select(LANGS, s.lang || 'de', (v) => save({ lang: v }))),
         setting('Öffentliche Adresse', 'Für Einladungslinks. Wird bei Cloudflare automatisch gesetzt.', url),
         setting('Standard-Bind-IP für neue Server', null, bind)),
+      await panelUpdate(),
       h('div.group-title', {}, 'Versionen & Updates'),
       group(setting('Nach neuen Versionen suchen', 'Alle Hersteller-APIs werden regelmäßig abgefragt', select([{ value: 15, label: 'alle 15 Minuten' }, { value: 30, label: 'alle 30 Minuten' }, { value: 60, label: 'stündlich' }, { value: 360, label: 'alle 6 Stunden' }, { value: 1440, label: 'täglich' }], s.versionRefreshMinutes, (v) => save({ versionRefreshMinutes: Number(v) }))),
         setting('Updates vorab herunterladen', 'Neue Builds landen sofort im Cache – Updates gehen dann in Sekunden', toggle(s.autoPrefetch, (v) => save({ autoPrefetch: v }))),
@@ -516,7 +517,7 @@ const VIEWS = {
       group(setting('Node.js', null, h('code', {}, v.node)), setting('Plattform', null, h('code', {}, v.platform)),
         sys ? setting('Host', null, h('span', {}, `${sys.info.hostname} · ${sys.info.cores} Kerne · ${bytes(sys.info.memTotal)}`)) : null),
       h('div.group-title', {}, 'Rückstandslos entfernen'),
-      group(h('div.setting.stack', {}, h('div.s-desc', { html: 'CraftDock speichert <b>alles</b> in seinem eigenen Ordner (bzw. <code>/opt/craftdock</code> auf Linux) – inklusive Java, Servern und Backups. Nichts wird systemweit installiert.<br><br><b>Windows:</b> Panel beenden und den Ordner löschen.<br><b>Linux:</b> <code>bash /opt/craftdock/app/scripts/setup-power.sh --remove; bash /opt/craftdock/app/scripts/setup-smart.sh --remove; systemctl disable --now craftdock && rm -rf /opt/craftdock /etc/systemd/system/craftdock.service /usr/local/bin/craftdock && userdel craftdock</code>' }))));
+      group(h('div.setting.stack', {}, h('div.s-desc', { html: 'CraftDock speichert <b>alles</b> in seinem eigenen Ordner (bzw. <code>/opt/craftdock</code> auf Linux) – inklusive Java, Servern und Backups. Nichts wird systemweit installiert.<br><br><b>Windows:</b> Panel beenden und den Ordner löschen.<br><b>Linux:</b> <code>bash /opt/craftdock/app/scripts/setup-power.sh --remove; bash /opt/craftdock/app/scripts/setup-smart.sh --remove; bash /opt/craftdock/app/scripts/setup-update.sh --remove; systemctl disable --now craftdock && rm -rf /opt/craftdock /etc/systemd/system/craftdock.service /usr/local/bin/craftdock && userdel craftdock</code>' }))));
   },
 };
 
@@ -577,6 +578,51 @@ async function apiSettings() {
   }
   render();
   return wrap;
+}
+
+// ---------- CraftDock selbst aktualisieren (1.7.6) ----------
+// Prüft (abschaltbar) bei GitHub auf eine neue Version. Das Update selbst macht ein root-Helfer auf dem Server:
+// Daten und Port bleiben, laufende Server werden gestoppt und danach wieder gestartet.
+async function panelUpdate() {
+  const box = h('div');
+  const draw = (st) => {
+    const l = st.latest || {};
+    const info = !st.enabled ? t('Automatische Prüfung ist aus') : l.error ? t('Prüfung fehlgeschlagen: {0}', l.error) : st.available ? t('Version {0} ist verfügbar', l.version) : l.version ? t('CraftDock ist auf dem neuesten Stand') : t('Wird geprüft …');
+    let action;
+    if (st.available && st.helper.installed) action = h('button.btn.sm.tinted', { onclick: () => run(st) }, ic('download'), t('Jetzt aktualisieren'));
+    else action = h('button.btn.sm', { onclick: (e) => busy(e.currentTarget, async () => { draw(await api.post('/panel/update/check')); }) }, ic('refresh'), 'Prüfen');
+    box.replaceChildren(h('div.group-title', {}, 'CraftDock-Update'),
+      group(setting(t('Installiert: CraftDock {0}', st.current), info, action, { icon: 'download', color: st.available ? 'var(--accent)' : 'var(--gray)' }),
+        setting('Automatisch nach Updates suchen', 'Fragt alle 6 Stunden bei GitHub nach einer neuen CraftDock-Version. Es werden keine Daten mitgeschickt.', toggle(st.enabled, async (v) => { try { draw(await api.post('/panel/update/auto', { enabled: v })); } catch (e) { toastError(e); } })),
+        st.available && !st.helper.installed ? h('div.setting.stack', {}, h('div.s-title', {}, 'Update über das Panel'), h('div.s-desc', {}, st.helper.reason),
+          st.helper.setupCommand ? h('div.s-desc', {}, 'Einmalig auf dem Server als root ausführen:', h('div.mt-8', {}, copyField(st.helper.setupCommand + langFlag()))) : null) : null));
+  };
+  async function run(st) {
+    const running = [...S.servers.values()].filter((s) => ['online', 'starting', 'sleeping'].includes(s.state));
+    const pw = await askPassword(t('Auf CraftDock {0} aktualisieren?', st.latest.version), `${running.length ? t('<b>{0} laufende(r) Server</b> ({1}) werden vorher sauber gestoppt und danach wieder gestartet.', running.length, running.map((s) => s.name).join(', ')) + ' ' : ''}${t('Deine Daten und Einstellungen bleiben erhalten. Das Panel ist für etwa eine Minute nicht erreichbar.')}<br><br>${t('Bestätige mit deinem Passwort.')}`);
+    if (!pw) return;
+    try { await api.post('/panel/update', { password: pw }); } catch (e) { return toastError(e); }
+    const msg = h('p.small.muted', {}, 'Server werden gestoppt …');
+    const s = sheet({ dismissable: false, foot: null, body: h('div.col.gap-12', { style: { alignItems: 'center', padding: '20px', textAlign: 'center' } }, spinner('lg'), h('h3', {}, t('CraftDock wird auf {0} aktualisiert …', st.latest.version)), msg) });
+    const t0 = Date.now();
+    while (Date.now() - t0 < 20 * 60e3) {
+      await new Promise((r) => setTimeout(r, 2500));
+      let now = null;
+      try { now = await api.get('/panel/update'); } catch (e) {
+        // Abgemeldet (z. B. Sitzung abgelaufen) → nicht 20 Minuten weiter warten
+        if (e && (e.status === 401 || e.status === 403)) { s.close(); return location.reload(); }
+        msg.textContent = t('Neue Version wird installiert – das Panel startet neu …'); continue;
+      }
+      const p = now.progress || {};
+      if (now.current === st.latest.version) { msg.textContent = t('Fertig – die Seite lädt neu …'); await new Promise((r) => setTimeout(r, 1500)); return location.reload(); }
+      if (p.stage === 'fail' && p.at > t0 - 5000) { s.close(); toast('Update fehlgeschlagen', p.detail === 'download' ? t('Die neue Version konnte nicht heruntergeladen werden.') : t('Details: /var/log/craftdock-update.log auf dem Server'), 'error', 15000); return draw(now); }
+      if (!now.pending && !(p.at > t0 - 5000)) { s.close(); return draw(now); }
+      if (p.stage === 'start' || p.stage === 'version') msg.textContent = t('Neue Version wird heruntergeladen …');
+    }
+    s.close();
+  }
+  try { draw(await api.get('/panel/update')); } catch { return null; }
+  return box;
 }
 
 // ---------- Host herunterfahren / neu starten (System, Recht „host.power") ----------

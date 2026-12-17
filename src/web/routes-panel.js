@@ -439,6 +439,17 @@ r.post('/power', json, requirePerm('host.power'), A(async (req) => {
   return power.request(action, req.user);
 }));
 
+// ---------- CraftDock-Update über das Panel (1.7.6) ----------
+const selfupdate = require('../core/selfupdate');
+r.get('/update', requirePerm('panel.settings'), (req, res) => { selfupdate.check().catch(() => {}); res.json(selfupdate.status()); });
+r.post('/update/check', requirePerm('panel.settings'), A(async () => { await selfupdate.check(true); return selfupdate.status(); }));
+r.post('/update/auto', json, requirePerm('panel.settings'), A(async (req) => { selfupdate.setEnabled(!!(req.body || {}).enabled); return selfupdate.status(); }));
+r.post('/update', json, requirePerm('panel.settings'), A(async (req) => {
+  reauth(req, (req.body || {}).password);
+  auth.audit(req.user, 'panel.update');
+  return selfupdate.start(req.user);
+}));
+
 // ---------- Hersteller-APIs ----------
 // Nur Admins: eine falsche Adresse könnte manipulierte Server-Software laden
 r.get('/apis', requireAdmin, (req, res) => res.json(apis.list()));

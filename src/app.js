@@ -144,6 +144,7 @@ require('./web/ws').attach(server);
 async function main() {
   require('./core/cliops').watch(db, auth);
   await manager.boot();
+  require('./core/selfupdate').boot(); // 1.7.6: Update-Prüfung + Server nach einem Update wieder starten
   system.start();
   scheduler.start();
   storage.start();

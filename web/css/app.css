@@ -382,6 +382,8 @@ select.input {
 }
 :root[data-theme="dark"] .segmented .indicator, :root.auto-dark .segmented .indicator { background: #22343A; }
 .segmented.sm button { height: 23px; padding: 0 10px; font-size: 12px; }
+/* 1.7.6: in Einstellungen auf dem Handy umbrechen statt abschneiden (z. B. JVM-Optimierung) */
+@media (max-width: 640px) { .setting .segmented { flex-wrap: wrap; flex-shrink: 1; overflow: visible; row-gap: 2px; } }
 
 /* Schieberegler */
 .slider { display: flex; align-items: center; gap: 12px; width: 100%; }

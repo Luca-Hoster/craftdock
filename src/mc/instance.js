@@ -211,10 +211,13 @@ class Instance {
       if (this.cfg.javaPath && !fs.existsSync(this.cfg.javaPath) && this.cfg.javaPath !== 'java') { this.panel('Gespeicherter Java-Pfad existiert nicht mehr – nutze automatische Java-Verwaltung.'); this.cfg.javaPath = null; db.save(); }
       const javaBin = await java.resolveFor(this.cfg, (m) => this.panel(m));
       const args = this.buildArgs();
+      // CPU-Kerne begrenzen (1.7.5): auf Linux per taskset, sonst unverändert
+      const run = require('./cpulimit').wrap(this, javaBin, args);
       this.panel(`Starte ${this.loader.name} ${this.cfg.mcVersion || ''} mit ${this.cfg.memoryMax} MB RAM …`);
+      if (this.cpuSet) this.panel(`CPU begrenzt auf ${this.cpuSet.length} Kerne (Nr. ${this.cpuSet.join(', ')})`);
       this.startedAt = Date.now();
       this.onlineAt = null;
-      const proc = spawn(javaBin, args, { cwd: this.dir, windowsHide: true, env: { ...process.env, TERM: 'xterm-256color' } });
+      const proc = spawn(run.bin, run.args, { cwd: this.dir, windowsHide: true, env: { ...process.env, TERM: 'xterm-256color' } });
       this.proc = proc;
       this.event('start', { by });
       let partial = { out: '', err: '' };

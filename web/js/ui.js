@@ -231,6 +231,10 @@ export function segmented(options, value, onChange, { small = false } = {}) {
     if (!b) { ind.style.width = '0'; return; }
     ind.style.left = b.offsetLeft + 'px';
     ind.style.width = b.offsetWidth + 'px';
+    // 1.7.6: auf dem Handy können die Knöpfe umbrechen → Indikator folgt auch in die zweite Zeile
+    ind.style.top = b.offsetTop + 'px';
+    ind.style.height = b.offsetHeight + 'px';
+    ind.style.bottom = 'auto';
     btns.forEach((x) => x.classList.toggle('on', x === b));
   };
   function set(v, fire) {

@@ -34,6 +34,7 @@ function view(inst, user) {
     ...manager.publicCfg(c), ...inst.summary(),
     loader: loaders.byId[c.type] ? loaders.publicInfo(loaders.byId[c.type]) : null,
     perms: auth.serverPerms(user, c.id),
+    cpuLimit: { supported: require('../mc/cpulimit').supported(), total: require('../mc/cpulimit').total(), active: inst.cpuSet ? inst.cpuSet.length : 0 },
   };
 }
 
@@ -119,7 +120,7 @@ r.get('/:sid', srv(), A(async (req) => {
   return v;
 }));
 
-const EDITABLE = ['name', 'memoryMax', 'memoryMin', 'flags', 'jvmArgs', 'serverArgs', 'javaMajor', 'javaPath', 'autoStart', 'autoRestart', 'autoUpdate', 'sleep', 'backup', 'color', 'icon', 'notes', 'port', 'bindIp', 'group', 'eula', 'mapPublic', 'address', 'extractMaxGB'];
+const EDITABLE = ['name', 'memoryMax', 'memoryMin', 'flags', 'jvmArgs', 'serverArgs', 'javaMajor', 'javaPath', 'autoStart', 'autoRestart', 'autoUpdate', 'sleep', 'backup', 'color', 'icon', 'notes', 'port', 'bindIp', 'group', 'eula', 'mapPublic', 'address', 'extractMaxGB', 'cpuCores'];
 r.patch('/:sid', json, srv('settings'), A(async (req) => {
   const c = req.inst.cfg;
   const b = req.body || {};
@@ -129,6 +130,8 @@ r.patch('/:sid', json, srv('settings'), A(async (req) => {
     if (k === 'name') v = String(v).slice(0, 48).trim() || c.name;
     if (k === 'memoryMax') v = Math.max(256, Math.min(Number(v) || 2048, Math.floor(require('os').totalmem() / 1048576)));
     if (k === 'memoryMin') v = Math.max(0, Number(v) || 0);
+    // CPU-Kerne (1.7.5): 0 = unbegrenzt; alle Kerne zählen ebenfalls als unbegrenzt
+    if (k === 'cpuCores') { v = Math.floor(Number(v) || 0); if (v < 0) v = 0; if (v >= require('../mc/cpulimit').total()) v = 0; }
     if (k === 'port') {
       v = Number(v);
       if (!(v > 0 && v < 65536)) throw new HttpError(400, 'Ungültiger Port');
@@ -150,6 +153,8 @@ r.patch('/:sid', json, srv('settings'), A(async (req) => {
     c[k] = v;
   }
   db.save();
+  // läuft der Server, gilt die neue Kern-Grenze sofort
+  if ('cpuCores' in b && req.inst.proc) await require('../mc/cpulimit').applyLive(req.inst);
   auth.audit(req.user, 'server.settings', Object.keys(b), c.id);
   require('../core/bus').emit('servers');
   return view(req.inst, req.user);

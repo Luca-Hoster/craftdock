@@ -1,6 +1,6 @@
 # CraftDock – Minecraft Server Panel
 
-*A system by **Luca-Hoster**.* · Version 1.7.4 · [Deutsche Version](README.de.md)
+*A system by **Luca-Hoster**.* · Version 1.7.6 · [Deutsche Version](README.de.md)
 
 CraftDock is a modern, self-hosted web panel for running Minecraft servers on your own machine.
 It installs itself as a system service on Debian 12 / Ubuntu, runs entirely on your hardware, and
@@ -34,6 +34,7 @@ That's it – at the end you get a setup link for your browser. Details and opti
   SpongeVanilla, Velocity, Waterfall, BungeeCord, custom JAR, Modrinth modpacks and import of existing
   servers (ZIP).
 - **Java handled automatically:** the matching Eclipse Temurin version (8/17/21/25 …) per Minecraft version.
+- **RAM and CPU cores per server,** adjustable at any time – the CPU limit even applies live while the server is running (Linux).
 - **Live stats & charts:** TPS, MSPT, CPU, RAM, players, ping (15 min to 7 days), host CPU per core,
   CPU temperature, RAM, network, disk I/O and SSD health.
 - **Console** with colours, filter, auto-completion, history, log archive and log sharing via a private
@@ -85,9 +86,15 @@ Language of the script output: `--en` or `--de` (otherwise taken from the system
 
 ### Updating
 
-Run the same command again (the one-liner always fetches the latest release). Your servers, worlds, backups and users are
-kept; the previous program version is moved to `/opt/craftdock/previous-<time>`. Afterwards reload the
-browser once with Ctrl+F5.
+**In the panel:** *Settings → General → CraftDock update* shows when a new version is out –
+one click on **Update now** (confirmed with your password) installs it. Running servers are stopped
+cleanly first and started again afterwards.
+
+**Or on the server:** run the same one-line command again (it always fetches the latest release).
+
+Either way your servers, worlds, backups, users and the panel port are kept. Once the new version is
+running, the old program version is removed automatically – if the start fails, it stays in
+`/opt/craftdock/previous-<time>` and the installer shows the command to switch back.
 
 ### Local test on Windows
 
@@ -106,6 +113,7 @@ Double-click `start-windows.bat`. Dependencies are installed on the first start,
 |---|---|---|
 | `scripts/setup-power.sh` | Shut down / restart the host from the panel | `sudo bash /opt/craftdock/app/scripts/setup-power.sh` |
 | `scripts/setup-smart.sh` | SSD values (written data, wear, temperature) | `sudo bash /opt/craftdock/app/scripts/setup-smart.sh` |
+| `scripts/setup-update.sh` | Update CraftDock from the panel (only the official release from this repository) | `sudo bash /opt/craftdock/app/scripts/setup-update.sh` |
 
 Remove each with `--remove`. In virtual machines SSD values are usually not available – the panel
 detects this and shows a notice.
@@ -134,6 +142,7 @@ sudo craftdock create-admin <name>      # create a new admin
   ```bash
   bash /opt/craftdock/app/scripts/setup-power.sh --remove
   bash /opt/craftdock/app/scripts/setup-smart.sh --remove
+  bash /opt/craftdock/app/scripts/setup-update.sh --remove
   systemctl disable --now craftdock
   rm -rf /opt/craftdock /etc/systemd/system/craftdock.service /usr/local/bin/craftdock
   userdel craftdock

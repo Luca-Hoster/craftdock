@@ -255,6 +255,8 @@ async function run() {
       if (cand) nodeVer = cand.version;
     } catch {}
     const nodeArch = arch === 'aarch64' ? 'arm64' : 'x64';
+    // 1.7.6: Node.js nur verwenden, wenn es ganz root gehört (bis 1.7.5 gehörte es dem Panel-Benutzer)
+    await exec(`if [ -e ${INSTALL_DIR}/node ] && [ -n "$(find ${INSTALL_DIR}/node ! -user root -print -quit 2>/dev/null)" ]; then rm -rf ${INSTALL_DIR}/node; fi`);
     const have = await exec(`${INSTALL_DIR}/node/bin/node -v 2>/dev/null || true`);
     if (have.trim() === nodeVer) {
       stepDone('node', `Node.js ${nodeVer} bereits vorhanden`);
@@ -321,7 +323,8 @@ async function run() {
       job.setupCode = require('crypto').randomBytes(12).toString('base64url');
       await exec(`printf '%s' '${job.setupCode}' > ${INSTALL_DIR}/data/setup-token && chmod 600 ${INSTALL_DIR}/data/setup-token`);
     }
-    await exec(`chown -R craftdock:craftdock ${INSTALL_DIR} && chmod 750 ${INSTALL_DIR}/data`);
+    // 1.7.6: Programm + Node.js gehören root, nur die Daten dem Panel (wie install-debian.sh)
+    await exec(`chown root:craftdock ${INSTALL_DIR} && chmod 1775 ${INSTALL_DIR} && chown -hR root:root ${INSTALL_DIR}/app ${INSTALL_DIR}/node && chmod -R go-w ${INSTALL_DIR}/app ${INSTALL_DIR}/node && chown -hR craftdock:craftdock ${INSTALL_DIR}/data && chmod 750 ${INSTALL_DIR}/data`);
     // CLI-Helfer (Passwort zurücksetzen etc.) – runuser ist auf jedem Debian vorhanden (sudo nicht immer)
     await exec(`printf '%s\\n' '#!/bin/sh' 'cd ${INSTALL_DIR}/app && exec runuser -u craftdock -- env CRAFTDOCK_DATA=${INSTALL_DIR}/data ${INSTALL_DIR}/node/bin/node src/cli.js "$@"' > /usr/local/bin/craftdock && chmod 755 /usr/local/bin/craftdock`);
     await exec(`rm -rf ${remoteTmp}`);

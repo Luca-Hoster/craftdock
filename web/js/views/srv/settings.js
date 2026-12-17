@@ -87,6 +87,12 @@ export default async function settingsTab(ctx) {
     setRamHint(v.memoryMax);
     const ram = slider({ min: 512, max: Math.max(1024, Math.floor(hostRam / 256) * 256), step: 256, value: v.memoryMax, format: (x) => (x >= 1024 ? num(x / 1024, x % 1024 ? 2 : 0) + ' GB' : x + ' MB'), onInput: setRamHint, onChange: (x) => patch({ memoryMax: x }, 'RAM geändert') });
     ram.style.width = 'min(320px, 52vw)';
+    // CPU-Kerne (1.7.5): ganz rechts = alle Kerne (unbegrenzt); wirkt auf Linux sofort, auch im laufenden Betrieb
+    const cl = v.cpuLimit || { supported: false, total: 1 };
+    const cpuTotal = Math.max(1, cl.total || 1);
+    const cpu = slider({ min: 1, max: cpuTotal, step: 1, value: v.cpuCores > 0 ? Math.min(v.cpuCores, cpuTotal) : cpuTotal, format: (x) => (x >= cpuTotal ? t('Alle ({0})', cpuTotal) : x === 1 ? t('1 Kern') : t('{0} Kerne', x)), onChange: (x) => patch({ cpuCores: x >= cpuTotal ? 0 : x }, x >= cpuTotal ? 'Alle CPU-Kerne erlaubt' : 'CPU-Kerne geändert', false) });
+    cpu.style.width = 'min(320px, 52vw)';
+    const cpuDesc = !cl.supported ? 'Wirkt nur, wenn CraftDock auf Linux läuft (Debian/Ubuntu)' : v.state === 'offline' || v.state === 'crashed' ? 'Gilt ab dem nächsten Start' : 'Wird sofort übernommen – auch im laufenden Betrieb';
 
     const javaSel = select([{ value: '', label: 'Automatisch (empfohlen)' }, ...[...new Set([8, 11, 16, 17, 21, 25, ...((javaAvail && javaAvail.releases) || []), ...(v.javaMajor ? [Number(v.javaMajor)] : [])])].sort((a, b) => a - b).map((m) => ({ value: m, label: `Java ${m}${javaAvail && m === javaAvail.lts ? ' (LTS)' : ''}` }))], v.javaMajor || '', (x) => patch({ javaMajor: x || null, javaPath: null }, 'Java-Version geändert'));
     javaSel.style.width = '220px';
@@ -127,6 +133,7 @@ export default async function settingsTab(ctx) {
       h('div.group-title', {}, 'Leistung'),
       group(
         setting('Arbeitsspeicher (max.)', null, h('div.col', { style: { alignItems: 'flex-end', gap: '2px' } }, ram, ramHint)),
+        cpuTotal > 1 ? setting('CPU-Kerne', cpuDesc, cpu) : null,
         setting('Speicher vorab reservieren', 'Setzt -Xms = -Xmx. Stabilere Leistung, belegt RAM sofort.', toggle(!!v.memoryMin, (on) => patch({ memoryMin: on ? v.memoryMax : 0 }))),
         setting('JVM-Optimierung', 'Garbage-Collector-Profil', flags),
         setting('Zusätzliche JVM-Argumente', 'Für Profis', jvm, { stack: true }),

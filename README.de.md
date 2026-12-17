@@ -1,6 +1,6 @@
 # CraftDock – Minecraft Server Panel
 
-*Ein System von **Luca-Hoster**.* · Version 1.7.4 · [English version](README.md)
+*Ein System von **Luca-Hoster**.* · Version 1.7.6 · [English version](README.md)
 
 CraftDock ist ein modernes Web-Panel, mit dem du Minecraft-Server auf deinem eigenen Rechner betreibst.
 Es installiert sich als Systemdienst auf Debian 12 / Ubuntu, läuft komplett auf deiner Hardware und
@@ -33,6 +33,7 @@ Fertig – am Ende erscheint ein Einrichtungslink für den Browser. Details und 
   SpongeVanilla, Velocity, Waterfall, BungeeCord, eigene JAR, Modrinth-Modpacks und Import bestehender
   Server (ZIP).
 - **Java automatisch:** passende Eclipse-Temurin-Version (8/17/21/25 …) pro Minecraft-Version.
+- **RAM und CPU-Kerne pro Server** jederzeit einstellbar – die CPU-Grenze greift auf Linux sogar sofort im laufenden Betrieb.
 - **Live-Werte & Diagramme:** TPS, MSPT, CPU, RAM, Spieler, Ping (15 Min. bis 7 Tage), Host-CPU pro Kern,
   CPU-Temperatur, RAM, Netzwerk, Datenträger-I/O und SSD-Zustand.
 - **Konsole** mit Farben, Filter, Autovervollständigung, Verlauf, Log-Archiv und „Log teilen“ per
@@ -85,9 +86,15 @@ Sprache der Skript-Ausgabe: `--de` oder `--en` (sonst nach Systemsprache).
 
 ### Aktualisieren
 
-Denselben Befehl noch einmal ausführen (die Ein-Zeilen-Installation holt immer die neueste Version). Server, Welten, Backups und
-Benutzer bleiben erhalten; die vorherige Programmversion landet in `/opt/craftdock/previous-<zeit>`.
-Danach den Browser einmal mit Strg+F5 neu laden.
+**Im Panel:** Unter *Einstellungen → Allgemein → CraftDock-Update* steht, wenn eine neue Version da ist –
+ein Klick auf **Jetzt aktualisieren** (mit Passwort bestätigt) spielt sie ein. Laufende Server werden
+vorher sauber gestoppt und danach wieder gestartet.
+
+**Oder auf dem Server:** denselben Ein-Zeilen-Befehl noch einmal ausführen (er holt immer die neueste Version).
+
+In beiden Fällen bleiben Server, Welten, Backups, Benutzer und der Panel-Port erhalten. Sobald die neue
+Version läuft, wird die alte Programmversion automatisch entfernt – startet sie nicht, bleibt die alte in
+`/opt/craftdock/previous-<zeit>` und der Installer zeigt den Befehl zum Zurückwechseln.
 
 ### Lokal unter Windows testen
 
@@ -106,6 +113,7 @@ sich `http://localhost:8080`. Beenden mit Strg+C – laufende Server werden saub
 |---|---|---|
 | `scripts/setup-power.sh` | Host im Panel herunterfahren / neu starten | `sudo bash /opt/craftdock/app/scripts/setup-power.sh` |
 | `scripts/setup-smart.sh` | SSD-Werte (geschrieben, Verschleiß, Temperatur) | `sudo bash /opt/craftdock/app/scripts/setup-smart.sh` |
+| `scripts/setup-update.sh` | CraftDock im Panel aktualisieren (nur die offizielle Version aus diesem Repository) | `sudo bash /opt/craftdock/app/scripts/setup-update.sh` |
 
 Entfernen jeweils mit `--remove`. In virtuellen Maschinen sind SSD-Werte meist nicht sichtbar – das Panel
 erkennt das selbst und zeigt einen Hinweis.
@@ -134,6 +142,7 @@ sudo craftdock create-admin <name>      # neuen Admin anlegen
   ```bash
   bash /opt/craftdock/app/scripts/setup-power.sh --remove
   bash /opt/craftdock/app/scripts/setup-smart.sh --remove
+  bash /opt/craftdock/app/scripts/setup-update.sh --remove
   systemctl disable --now craftdock
   rm -rf /opt/craftdock /etc/systemd/system/craftdock.service /usr/local/bin/craftdock
   userdel craftdock
