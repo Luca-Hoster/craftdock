@@ -100,10 +100,10 @@ export default async function settingsTab(ctx) {
     // ---------- Netzwerk ----------
     const port = h('input.input', { type: 'number', value: v.port, style: { width: '110px' } });
     port.addEventListener('change', () => patch({ port: Number(port.value) }, 'Port geändert').then((r) => { if (!r) port.value = v.port; }));
-    const addr = h('input.input', { value: v.address || '', placeholder: 'automatisch', style: { width: '240px' } });
+    const addr = h('input.input', { value: v.address || '', placeholder: 'automatisch', style: { width: '240px' }, name: 'cd-address', autocomplete: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-form-type': 'other' });
     addr.addEventListener('change', () => patch({ address: addr.value.trim() }, addr.value.trim() ? 'Adresse gespeichert' : 'Automatische Adresse', false).then((r) => { if (!r) addr.value = v.address || ''; }));
-    const bind = h('input.input', { value: v.bindIp || '', placeholder: 'alle (0.0.0.0)', style: { width: '160px' } });
-    bind.addEventListener('change', () => patch({ bindIp: bind.value.trim() }));
+    const bind = h('input.input', { value: v.bindIp || '', placeholder: 'alle (0.0.0.0)', style: { width: '160px' }, name: 'cd-bind-ip', inputmode: 'decimal', autocomplete: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-form-type': 'other' });
+    bind.addEventListener('change', () => patch({ bindIp: bind.value.trim() }).then((r) => { if (!r) bind.value = v.bindIp || ''; }));
     const extra = Object.entries(v.extraPorts || {});
 
     // ---------- Dateien ----------

@@ -140,6 +140,10 @@ r.patch('/:sid', json, srv('settings'), A(async (req) => {
       const own = [c.rconPort, ...Object.values(c.extraPorts || {}), ...(c.customPorts || []).map((x) => x.port)].map(Number);
       if (v !== c.port && own.includes(v)) throw new HttpError(409, `Port ${v} nutzt dieser Server schon für etwas anderes (RCON, Add-on oder eigener Port)`);
     }
+    if (k === 'bindIp') {
+      if (!require('../core/util').isBindIp(v)) throw new HttpError(400, 'Ungültige Bind-IP – nur IP-Adresse (z. B. 192.168.1.10), localhost oder Rechnername mit Punkt – leer = alle Netzwerkkarten');
+      v = String(v || '').trim();
+    }
     if (k === 'javaMajor') v = v ? Number(v) : null;
     if (k === 'sleep') v = { enabled: !!v.enabled, idleMinutes: Math.max(1, Number(v.idleMinutes) || 15), motd: v.motd ? String(v.motd).slice(0, 120) : undefined };
     if (k === 'mapPublic') v = !!v;

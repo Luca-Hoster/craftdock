@@ -2129,6 +2129,8 @@
  "Ungespeicherte Änderungen": "Unsaved changes",
  "Ungültige Adresse – erlaubt sind Domain oder IP, optional mit :Port (z. B. mc.example.de)": "Invalid address – a domain or IP is allowed, optionally with :port (e.g. mc.example.com)",
  "Ungültige Aktion": "Invalid action",
+ "Ungültige Bind-IP – nur IP-Adresse (z. B. 192.168.1.10), localhost oder Rechnername mit Punkt – leer = alle Netzwerkkarten": "Invalid bind IP – only an IP address (e.g. 192.168.1.10), localhost or a host name with a dot – empty = all network cards",
+ "Ungültige Bind-IP „{0}“ entfernt – der Server lauscht auf allen Netzwerkkarten.": "Removed invalid bind IP “{0}” – the server listens on all network cards.",
  "Ungültige Java-Option": "Invalid Java option",
  "Ungültige Java-Version": "Invalid Java version",
  "Ungültige Rolle": "Invalid role",

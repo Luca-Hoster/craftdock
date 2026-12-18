@@ -144,7 +144,15 @@ class Instance {
         'enable-rcon': 'true', 'rcon.port': c.rconPort, 'rcon.password': c.rconPassword,
         'broadcast-rcon-to-ops': 'false',
       };
-      if (c.bindIp !== undefined) changes['server-ip'] = c.bindIp;
+      if (c.bindIp !== undefined) {
+        const ip = require('../core/util').cleanBindIp(c.bindIp);
+        if (ip !== c.bindIp) { this.panel(`Ungültige Bind-IP „${c.bindIp}“ entfernt – der Server lauscht auf allen Netzwerkkarten.`); c.bindIp = ip; db.save(); }
+        changes['server-ip'] = ip;
+      } else {
+        // importierte Server ohne eigene Einstellung: nur eine kaputte Zeile leeren, eine echte IP bleibt
+        const cur = await props.read(path.join(this.dir, 'server.properties')).catch(() => ({}));
+        if (cur && cur['server-ip'] && !require('../core/util').isBindIp(cur['server-ip'])) changes['server-ip'] = '';
+      }
       await props.update(path.join(this.dir, 'server.properties'), changes);
     } else {
       await this.patchProxyConfig();

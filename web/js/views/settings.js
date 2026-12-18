@@ -142,10 +142,11 @@ const VIEWS = {
   async general() {
     const s = await api.get('/panel/settings');
     const save = async (patch) => { try { await api.patch('/panel/settings', patch); toast('Gespeichert', '', 'success', 1500); if (patch.panelName) { document.title = patch.panelName; const n = document.getElementById('panel-name'); if (n) n.textContent = patch.panelName; } } catch (e) { toastError(e); } };
-    const url = h('input.input', { value: s.publicUrl, placeholder: 'https://panel.example.de', disabled: false });
+    const url = h('input.input', { value: s.publicUrl, placeholder: 'https://panel.example.de', disabled: false, name: 'cd-public-url', autocomplete: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-form-type': 'other' });
     url.addEventListener('change', () => save({ publicUrl: url.value }));
-    const bind = h('input.input', { value: s.defaultBindIp, placeholder: 'alle Netzwerkkarten' });
-    bind.addEventListener('change', () => save({ defaultBindIp: bind.value }));
+    // Browser-Passwortmanager füllten hier den Benutzernamen ein (1.7.8) – Feld ausdrücklich ausnehmen
+    const bind = h('input.input', { value: s.defaultBindIp, placeholder: 'alle Netzwerkkarten', name: 'cd-bind-ip', inputmode: 'decimal', autocomplete: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-form-type': 'other' });
+    bind.addEventListener('change', async () => { const v = bind.value.trim(); try { await api.patch('/panel/settings', { defaultBindIp: v }); toast('Gespeichert', '', 'success', 1500); } catch (e) { toastError(e); bind.value = s.defaultBindIp || ''; } });
     return h('div', {},
       group(setting('Standardsprache', 'Für die Anmeldeseite, neue Benutzer und Discord-Nachrichten. Jeder kann seine eigene Sprache unter Darstellung wählen.', select(LANGS, s.lang || 'de', (v) => save({ lang: v }))),
         setting('Öffentliche Adresse', 'Für Einladungslinks. Wird bei Cloudflare automatisch gesetzt.', url),

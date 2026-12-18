@@ -217,7 +217,10 @@ r.patch('/settings', json, requirePerm('panel.settings'), A(async (req) => {
   if (b.autoPrefetch !== undefined) s.autoPrefetch = !!b.autoPrefetch;
   if (b.lang !== undefined) s.lang = b.lang === 'en' ? 'en' : 'de'; // Panel-Standardsprache (1.7.0)
   if (b.safetyBackups !== undefined) s.safetyBackups = !!b.safetyBackups;
-  if (b.defaultBindIp !== undefined) s.defaultBindIp = String(b.defaultBindIp).trim();
+  if (b.defaultBindIp !== undefined) {
+    if (!require('../core/util').isBindIp(b.defaultBindIp)) throw new HttpError(400, 'Ungültige Bind-IP – nur IP-Adresse (z. B. 192.168.1.10), localhost oder Rechnername mit Punkt – leer = alle Netzwerkkarten');
+    s.defaultBindIp = String(b.defaultBindIp).trim();
+  }
   if (b.publicUrl !== undefined && !(s.cloudflare && s.cloudflare.enabled)) s.publicUrl = String(b.publicUrl).trim().replace(/\/$/, '');
   if (Array.isArray(b.webhooks)) s.webhooks = b.webhooks.slice(0, 20).map((w) => ({ id: w.id || id(3), name: String(w.name || 'Webhook').slice(0, 40), url: String(w.url || ''), enabled: w.enabled !== false, events: (w.events || []).filter((e) => webhooks.EVENTS[e]), servers: w.servers || '*' })).filter((w) => /^https?:\/\//.test(w.url));
   if (b.storage) {

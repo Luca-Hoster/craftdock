@@ -6,7 +6,7 @@ const os = require('os');
 const P = require('../core/paths');
 const db = require('../core/db');
 const bus = require('../core/bus');
-const { id, portFree, dirSize, token, cmpVersion } = require('../core/util');
+const { id, portFree, dirSize, token, cmpVersion, isBindIp, cleanBindIp } = require('../core/util');
 const loaders = require('./loaders');
 const java = require('./java');
 const props = require('./properties');
@@ -75,7 +75,7 @@ async function create(opts, user) {
     autoStart: !!opts.autoStart,
     autoRestart: opts.autoRestart !== false,
     autoUpdate: opts.autoUpdate || 'notify',
-    bindIp: opts.bindIp !== undefined ? opts.bindIp : (db.data.settings.defaultBindIp || ''),
+    bindIp: cleanBindIp(opts.bindIp !== undefined ? opts.bindIp : db.data.settings.defaultBindIp),
     sleep: { enabled: !!opts.sleep, idleMinutes: 15 },
     backup: { keep: 10, exclude: [] },
     icon: opts.icon || null,
@@ -400,6 +400,9 @@ function notifyAll(kind, title, body, data = {}) {
 
 // ---------- Boot / Shutdown ----------
 async function boot() {
+  // Falsche Bind-IPs (z. B. vom Browser eingetragener Benutzername) aus älteren Versionen entfernen
+  if (!isBindIp(db.data.settings.defaultBindIp)) { console.log(`[CraftDock] Ungültige Standard-Bind-IP „${db.data.settings.defaultBindIp}“ entfernt`); db.data.settings.defaultBindIp = ''; }
+  for (const cfg of db.data.servers) if (!isBindIp(cfg.bindIp)) { console.log(`[CraftDock] ${cfg.name}: ungültige Bind-IP „${cfg.bindIp}“ entfernt`); cfg.bindIp = ''; }
   for (const cfg of db.data.servers) instances.set(cfg.id, new Instance(cfg));
   // Verwaiste Prozesse aus einem vorherigen Lauf beenden
   for (const cfg of db.data.servers) {

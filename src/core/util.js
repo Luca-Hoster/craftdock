@@ -151,4 +151,11 @@ class HttpError extends Error {
   constructor(status, msg) { super(msg); this.status = status; }
 }
 
-module.exports = { UA, id, token, sleep, fetchJson, download, hashFile, portFree, dirSize, safeJoin, tarPlainOnly, cmpVersion, HttpError };
+// Bind-IP (1.7.8): nur echte IP-Adressen oder leer. Browser füllen das Feld sonst gern mit dem
+// Benutzernamen aus – „server-ip=Luca“ lässt neue Minecraft-Versionen beim Start abstürzen.
+// Erlaubt: leer, IPv4/IPv6, „localhost“ und Rechnernamen mit Punkt (z. B. server.lan) – nur einzelne Wörter wie „Luca“ nicht.
+const HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+const isBindIp = (v) => { const s = String(v == null ? '' : v).trim(); return s === '' || require('net').isIP(s) !== 0 || s.toLowerCase() === 'localhost' || HOST_RE.test(s); };
+const cleanBindIp = (v) => { const s = String(v == null ? '' : v).trim(); return isBindIp(s) ? s : ''; };
+
+module.exports = { isBindIp, cleanBindIp, UA, id, token, sleep, fetchJson, download, hashFile, portFree, dirSize, safeJoin, tarPlainOnly, cmpVersion, HttpError };
