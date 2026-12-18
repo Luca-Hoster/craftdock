@@ -31,6 +31,19 @@ function md(src = '') {
   return s;
 }
 
+// Such-/Filterleiste, die beim Scrollen oben stehen bleibt (1.7.8). Sobald sie „klebt“, bekommt sie einen
+// Hintergrund mit Schatten, damit die Karten darunter sauber verschwinden.
+function stickyBar(...children) {
+  const bar = h('div.sticky-bar', {}, ...children);
+  const onScroll = () => {
+    if (!bar.isConnected) return scroller && scroller.removeEventListener('scroll', onScroll);
+    bar.classList.toggle('stuck', bar.getBoundingClientRect().top - scroller.getBoundingClientRect().top < 2 && scroller.scrollTop > 0);
+  };
+  let scroller = null;
+  requestAnimationFrame(() => { scroller = bar.closest('.content'); if (scroller) { scroller.addEventListener('scroll', onScroll, { passive: true }); onScroll(); } });
+  return bar;
+}
+
 export default async function addonsTab(ctx) {
   const { sid } = ctx;
   const srv = ctx.server();
@@ -140,7 +153,7 @@ export default async function addonsTab(ctx) {
     const [list, updates, cstate] = await Promise.all([api.get(`/servers/${sid}/addons`).catch(() => []), api.get(`/servers/${sid}/addons/updates`).catch(() => ({})), isModServer ? api.get(`/servers/${sid}/addons/client-state`).catch(() => ({ disabled: [] })) : { disabled: [] }]);
     const cDisabled = cstate.disabled || [];
     const nUpd = Object.keys(updates).length;
-    const filter = h('input.input', { placeholder: 'Filtern …', style: { width: '220px' } });
+    const filter = h('input.input', { type: 'search', placeholder: 'Filtern …', autocomplete: 'off' });
     const listEl = h('div.list');
     const draw = () => {
       const q = filter.value.toLowerCase();
@@ -164,10 +177,10 @@ export default async function addonsTab(ctx) {
     };
     filter.addEventListener('input', draw);
     mount(body, h('div.col.gap-12', {},
-      h('div.row.wrap', {}, filter, h('span.small.muted', {}, `${list.length} installiert · ${list.filter((a) => !a.enabled).length} deaktiviert`), h('span.spacer'),
+      stickyBar(h('div.row.wrap', {}, h('div.input-wrap.addon-filter', {}, ic('search'), filter), h('span.small.muted', {}, `${list.length} installiert · ${list.filter((a) => !a.enabled).length} deaktiviert`), h('span.spacer'),
         nUpd && can ? h('button.btn.sm.primary', { onclick: (e) => busy(e.currentTarget, async () => { for (const [pid, u] of Object.entries(updates)) { try { await api.post(`/servers/${sid}/addons/update`, { projectId: pid, versionId: u.versionId }); } catch (err) { toastError(err, 'Update fehlgeschlagen'); } } toast('Updates installiert', `${nUpd} Add-ons`, 'success'); needRestart(); installed(); }) }, ic('arrowUp'), `Alle ${nUpd} aktualisieren`) : h('span.small.muted', {}, '✓ Alles aktuell'),
         isModServer && can ? h('button.btn.sm', { title: 'Mods finden, die nur im Spiel (Client) laufen und den Server abstürzen lassen', onclick: clientCheck }, ic('wand'), 'Client-Mods prüfen') : null,
-        h('button.btn.sm.icon', { title: 'Neu laden', onclick: installed }, ic('refresh'))),
+        h('button.btn.sm.icon', { title: 'Neu laden', onclick: installed }, ic('refresh')))),
       cDisabled.length ? h('div.banner', {}, ic('info'), h('div.grow', {}, h('div.b-title', {}, `${cDisabled.length} Client-Mod(s) von CraftDock deaktiviert`), h('div.b-text', {}, cDisabled.map((f) => f.title).join(', '))), can ? h('button.btn.sm', { onclick: () => restoreClientMods(cDisabled.length) }, ic('history'), 'Alle wiederherstellen') : null) : null,
       h('div.card.pad-0', {}, listEl)));
     draw();
@@ -189,7 +202,7 @@ export default async function addonsTab(ctx) {
 
   // ---------- Entdecken / Datapacks ----------
   async function discover(kind) {
-    const input = h('input.input', { placeholder: kind === 'datapack' ? 'Datapacks suchen …' : `${kindName} suchen …`, autofocus: true });
+    const input = h('input.input', { type: 'search', placeholder: kind === 'datapack' ? 'Datapacks suchen …' : `${kindName} suchen …`, autofocus: true, autocomplete: 'off' });
     const sort = select([{ value: 'relevance', label: 'Relevanz' }, { value: 'downloads', label: 'Downloads' }, { value: 'follows', label: 'Beliebtheit' }, { value: 'newest', label: 'Neueste' }, { value: 'updated', label: 'Aktualisiert' }], 'relevance', () => search(true));
     sort.style.width = '150px';
     const grid = h('div.grid.auto');
@@ -216,7 +229,7 @@ export default async function addonsTab(ctx) {
       } catch (e) { mount(grid, h('div.span-all', {}, empty('warn', 'Suche fehlgeschlagen', e.message))); }
     }
     input.addEventListener('input', debounce(() => search(true), 350));
-    mount(body, h('div.col.gap-12', {}, h('div.row', {}, h('div.input-wrap.grow', {}, ic('search'), input), sort),
+    mount(body, h('div.col.gap-12', {}, stickyBar(h('div.row', {}, h('div.input-wrap.grow', {}, ic('search'), input), sort)),
       kind === 'datapack' ? h('p.small.muted', {}, 'Datapacks landen im Weltordner (world/datapacks) und funktionieren auf jedem Server-Typ.') : null, grid, more));
     search(true);
   }

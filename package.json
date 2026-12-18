@@ -1,6 +1,6 @@
 {
   "name": "craftdock",
-  "version": "1.7.8",
+  "version": "1.7.9",
   "description": "CraftDock – modern self-hosted Minecraft server panel",
   "license": "AGPL-3.0-only",
   "main": "src/index.js",
