@@ -71,6 +71,9 @@ function verifyPassword(pw, stored) {
   const k = crypto.scryptSync(pw, Buffer.from(salt, 'hex'), 64, { N: 16384, r: 8, p: 1 });
   return crypto.timingSafeEqual(k, Buffer.from(key, 'hex'));
 }
+// Gleiche Rechenzeit auch bei unbekanntem Benutzernamen – sonst verrät die Antwortzeit, ob es ihn gibt (1.8.0)
+let DUMMY_HASH = null;
+function burnPasswordCheck(pw) { if (!DUMMY_HASH) DUMMY_HASH = hashPassword(crypto.randomBytes(12).toString('hex')); verifyPassword(String(pw || ''), DUMMY_HASH); }
 function checkPasswordStrength(pw) {
   if (typeof pw !== 'string' || pw.length < 8) throw new HttpError(400, 'Passwort muss mindestens 8 Zeichen haben');
 }
@@ -105,7 +108,9 @@ function totpAt(secret, counter) {
 function verifyTotp(secret, code) {
   const c = Math.floor(Date.now() / 30000);
   code = String(code || '').replace(/\s/g, '');
-  return [-1, 0, 1].some((d) => totpAt(secret, c + d) === code);
+  // Gibt den Zeitschritt des passenden Codes zurück (für den Schutz vor doppelter Benutzung), sonst false
+  for (const d of [-1, 0, 1]) if (totpAt(secret, c + d) === code) return c + d;
+  return false;
 }
 const newTotpSecret = () => b32encode(crypto.randomBytes(20));
 
@@ -180,7 +185,7 @@ function audit(user, action, detail = {}, serverId = null) {
   db.save();
 }
 
-module.exports = {
+module.exports = { burnPasswordCheck,
   GLOBAL_PERMS, SERVER_PERMS, ALL_SERVER, ROLE_PRESETS, COOKIE,
   isAdmin, has, serverPerms, visibleServers,
   hashPassword, verifyPassword, checkPasswordStrength, checkUsername,

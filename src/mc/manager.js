@@ -6,7 +6,8 @@ const os = require('os');
 const P = require('../core/paths');
 const db = require('../core/db');
 const bus = require('../core/bus');
-const { id, portFree, dirSize, token, cmpVersion, isBindIp, cleanBindIp } = require('../core/util');
+const { id, portFree, dirSize, token, cmpVersion, isBindIp, cleanBindIp, checkJvmArgs } = require('../core/util');
+const auth = require('../core/auth');
 const loaders = require('./loaders');
 const java = require('./java');
 const props = require('./properties');
@@ -48,6 +49,13 @@ function publicCfg(c) {
   return rest;
 }
 
+// Modpack nur als Modrinth-Projekt/-Version annehmen – nie einen lokalen Dateipfad aus der Anfrage (1.8.0)
+function cleanModpack(m) {
+  if (!m || typeof m !== 'object') return null;
+  const ok = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
+  if (!ok(m.projectId)) return null;
+  return { projectId: m.projectId, versionId: ok(m.versionId) ? m.versionId : null };
+}
 async function create(opts, user) {
   const loader = loaders.byId[opts.type];
   if (!loader) throw Object.assign(new Error('Unbekannte Server-Software'), { status: 400 });
@@ -68,9 +76,9 @@ async function create(opts, user) {
     memoryMax: Math.max(512, Number(opts.memoryMax) || 2048),
     memoryMin: Number(opts.memoryMin) || 0,
     flags: opts.flags || (loader.proxy ? 'velocity' : 'aikar'),
-    jvmArgs: opts.jvmArgs || '',
+    jvmArgs: opts.jvmArgs ? (auth.isAdmin(user) ? String(opts.jvmArgs) : checkJvmArgs(opts.jvmArgs)) : '',
     javaMajor: opts.javaMajor || null,
-    javaPath: opts.javaPath || null,
+    javaPath: (auth.isAdmin(user) && opts.javaPath) || null, // eigener Java-Pfad nur für Admins (1.8.0)
     eula: !!opts.eula,
     autoStart: !!opts.autoStart,
     autoRestart: opts.autoRestart !== false,
@@ -94,7 +102,7 @@ async function create(opts, user) {
   instances.set(sid, inst);
   bus.emit('servers');
   // Installation läuft im Hintergrund, Fortschritt kommt über die Konsole
-  install(inst, { properties: opts.properties, addons: opts.addons, jarUpload: opts.jarUpload, modpack: opts.modpack }).catch(() => {});
+  install(inst, { properties: opts.properties, addons: opts.addons, jarUpload: opts.jarUpload, modpack: cleanModpack(opts.modpack) }).catch(() => {});
   return cfg;
 }
 

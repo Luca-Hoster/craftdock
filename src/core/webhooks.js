@@ -22,7 +22,7 @@ async function send(hook, content, color) {
     ? { username: db.data.settings.panelName || 'CraftDock', embeds: [{ description: content, color, timestamp: new Date().toISOString() }] }
     : { text: content, content, time: Date.now() };
   try {
-    await fetch(hook.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+    await fetch(hook.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(8000) });
   } catch {}
 }
 

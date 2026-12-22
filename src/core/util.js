@@ -46,7 +46,7 @@ function diskCacheRead(url) {
 }
 
 // Datei herunterladen, mit Fortschritt und optionaler Prüfsumme
-async function download(url, dest, { onProgress, sha256, sha1, sha512, headers = {} } = {}) {
+async function download(url, dest, { onProgress, sha256, sha1, sha512, headers = {}, maxBytes = 0 } = {}) {
   await fsp.mkdir(path.dirname(dest), { recursive: true });
   const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, redirect: 'follow' });
   if (!res.ok) throw new Error(`Download fehlgeschlagen (HTTP ${res.status}): ${url}`);
@@ -59,13 +59,14 @@ async function download(url, dest, { onProgress, sha256, sha1, sha512, headers =
   const counter = new Transform({
     transform(chunk, _e, cb) {
       done += chunk.length;
+      if (maxBytes && done > maxBytes) return cb(new Error(`Download zu groß: ${url}`));
       if (hash) hash.update(chunk);
       const now = Date.now();
       if (onProgress && now - last > 150) { last = now; onProgress(done, total); }
       cb(null, chunk);
     },
   });
-  await pipeline(Readable.fromWeb(res.body), counter, fs.createWriteStream(tmp));
+  try { await pipeline(Readable.fromWeb(res.body), counter, fs.createWriteStream(tmp)); } catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
   if (onProgress) onProgress(done, total || done);
   if (hash) {
     const got = hash.digest('hex');
@@ -124,7 +125,21 @@ function safeJoin(root, rel = '') {
   const clean = String(rel).replace(/\\/g, '/').replace(/^\/+/, '');
   const full = path.resolve(root, clean);
   const r = path.resolve(root);
-  if (full !== r && !full.startsWith(r + path.sep)) throw Object.assign(new Error('Ungültiger Pfad'), { status: 400 });
+  const bad = () => Object.assign(new Error('Ungültiger Pfad'), { status: 400 });
+  if (full !== r && !full.startsWith(r + path.sep)) throw bad();
+  // Windows: keine Datenströme (datei::$DATA) oder verbotenen Zeichen (1.8.0)
+  if (process.platform === 'win32' && /[:*?"<>|]/.test(clean)) throw bad();
+  // Symlinks/Junctions dürfen nicht aus dem Ordner herausführen (1.8.0): echten Pfad des tiefsten vorhandenen Teils prüfen
+  if (full !== r) {
+    let realRoot;
+    try { realRoot = fs.realpathSync.native(r); } catch { return full; }
+    let p = full;
+    while (p !== r && !fs.existsSync(p)) p = path.dirname(p);
+    let real;
+    try { real = fs.realpathSync.native(p); } catch { throw bad(); }
+    const norm = (x) => (process.platform === 'win32' ? x.toLowerCase() : x);
+    if (norm(real) !== norm(realRoot) && !norm(real).startsWith(norm(realRoot) + path.sep)) throw bad();
+  }
   return full;
 }
 
@@ -158,4 +173,14 @@ const HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\
 const isBindIp = (v) => { const s = String(v == null ? '' : v).trim(); return s === '' || require('net').isIP(s) !== 0 || s.toLowerCase() === 'localhost' || HOST_RE.test(s); };
 const cleanBindIp = (v) => { const s = String(v == null ? '' : v).trim(); return isBindIp(s) ? s : ''; };
 
-module.exports = { isBindIp, cleanBindIp, UA, id, token, sleep, fetchJson, download, hashFile, portFree, dirSize, safeJoin, tarPlainOnly, cmpVersion, HttpError };
+// Java-Startoptionen (Sicherheitsprüfung 1.8.0): Optionen, mit denen sich fremder Code/Befehle starten lassen, sind
+// für Nicht-Admins gesperrt (z. B. -XX:OnOutOfMemoryError=<Befehl>, -javaagent, @argfile).
+const BAD_JVM = /^(-XX:(On\w+|Flags|VMOptionsFile|CompileCommandFile|\+?UnlockDiagnosticVMOptions)\b|-(javaagent|agentpath|agentlib|Xbootclasspath|cp$|classpath$|jar$|-class-path|-module-path|p$|-patch-module|-add-opens|-add-exports)|@)/i;
+function checkJvmArgs(v) {
+  const s = String(v == null ? '' : v);
+  if (s.length > 2000) throw new HttpError(400, 'Java-Optionen sind zu lang');
+  const bad = s.split(/\s+/).filter(Boolean).find((t) => BAD_JVM.test(t));
+  if (bad) throw new HttpError(403, `Diese Java-Option ist aus Sicherheitsgründen nur für Admins erlaubt: ${bad.slice(0, 60)}`);
+  return s;
+}
+module.exports = { checkJvmArgs, isBindIp, cleanBindIp, UA, id, token, sleep, fetchJson, download, hashFile, portFree, dirSize, safeJoin, tarPlainOnly, cmpVersion, HttpError };

@@ -16,6 +16,7 @@ const LABELS = {
   'server.port.add': ['Port hinzugefügt', 'network'], 'server.port.remove': ['Port entfernt', 'network'], 'backup.cancel': ['Backup abgebrochen', 'x'],
   'files.download': ['Datei heruntergeladen', 'download'], 'files.extract': ['Archiv entpackt', 'archive'], 'logs.share': ['Log geteilt', 'link'], 'logs.unshare': ['Log-Freigabe beendet', 'link'],
   'trash.empty': ['Papierkorb geleert', 'trash'], 'trash.purge': ['Endgültig gelöscht', 'trash'], 'system.undo': ['Rückgängig gemacht', 'history'],
+  'schedule.create': ['Zeitplan erstellt', 'clock'], 'schedule.update': ['Zeitplan geändert', 'clock'], 'schedule.delete': ['Zeitplan gelöscht', 'trash'], 'schedule.run': ['Zeitplan ausgeführt', 'play'],
   'panel.restart': ['Panel neu gestartet', 'restart'], 'panel.apis': ['Externe Dienste geändert', 'gear'], 'deploy.package': ['Installationspaket erstellt', 'box'],
 };
 

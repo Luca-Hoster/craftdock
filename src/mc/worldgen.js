@@ -155,7 +155,7 @@ async function applyBeforeStart(inst) {
   const props = require('./properties');
   const file = path.join(inst.dir, 'server.properties');
   const p = await props.read(file).catch(() => ({}));
-  const level = p['level-name'] || 'world';
+  const level = props.levelOf(p);
   if (fs.existsSync(path.join(inst.dir, level, 'level.dat'))) {
     // Welt gibt es schon (z. B. hochgeladen) – nichts verändern
     inst.cfg.worldGen = null;

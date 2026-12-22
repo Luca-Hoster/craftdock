@@ -96,6 +96,18 @@ r.get('/users', requirePerm('users.manage'), (req, res) => res.json(db.data.user
 r.get('/perms', (req, res) => res.json({ global: auth.GLOBAL_PERMS, server: auth.SERVER_PERMS, presets: auth.ROLE_PRESETS }));
 
 // Live: Benutzer-Seiten aller Verwalter + Browser des betroffenen Kontos (1.6.0)
+// Rechte für „alle Server“ darf nur vergeben, wer sie selbst für alle Server hat (Sicherheitsprüfung 1.8.0)
+const grantAll = (user, list) => {
+  const out = Array.isArray(list) ? list.filter((p) => auth.SERVER_PERMS[p] && (auth.isAdmin(user) || (Array.isArray(user.allServers) && user.allServers.includes(p)))) : [];
+  return out.length ? out : null;
+};
+// Nicht-Admins dürfen keine Admins bearbeiten/löschen und ihre eigenen Rechte nicht ändern
+function guardTarget(req, u, b = {}) {
+  if (auth.isAdmin(u) && !auth.isAdmin(req.user)) throw new HttpError(403, 'Nur Admins können Admins bearbeiten');
+  if (u.id === req.user.id && !auth.isAdmin(req.user) && ['role', 'perms', 'servers', 'allServers'].some((k) => k in b)) {
+    throw new HttpError(403, 'Eigene Rechte kann nur ein Admin ändern');
+  }
+}
 function liveUsers(uid) {
   const bus = require('../core/bus');
   bus.emit('users');
@@ -106,6 +118,7 @@ r.patch('/users/:uid', json, requirePerm('users.manage'), A(async (req) => {
   if (!u) throw new HttpError(404, 'Benutzer nicht gefunden');
   const b = req.body || {};
   if (u.role === 'owner' && req.user.role !== 'owner') throw new HttpError(403, 'Der Besitzer kann nur von sich selbst bearbeitet werden');
+  guardTarget(req, u, b);
   if (b.role && u.role !== 'owner') {
     if (!['admin', 'member'].includes(b.role)) throw new HttpError(400, 'Ungültige Rolle');
     if (b.role === 'admin' && !auth.isAdmin(req.user)) throw new HttpError(403, 'Nur Admins können Admins ernennen');
@@ -120,7 +133,7 @@ r.patch('/users/:uid', json, requirePerm('users.manage'), A(async (req) => {
       if (allowed.length) u.servers[sid] = allowed.includes('view') ? allowed : ['view', ...allowed];
     }
   }
-  if ('allServers' in b) u.allServers = Array.isArray(b.allServers) && b.allServers.length ? b.allServers.filter((p) => auth.SERVER_PERMS[p]) : null;
+  if ('allServers' in b) u.allServers = grantAll(req.user, b.allServers);
   if ('disabled' in b && u.role !== 'owner' && u.id !== req.user.id) {
     u.disabled = !!b.disabled;
     if (u.disabled) db.data.sessions = db.data.sessions.filter((s) => s.userId !== u.id);
@@ -130,6 +143,7 @@ r.patch('/users/:uid', json, requirePerm('users.manage'), A(async (req) => {
     reauth(req, b.adminPassword);
     const tmp = token(9);
     u.passHash = auth.hashPassword(tmp);
+    u.apiKeys = []; // Zurücksetzen sperrt auch alle API-Schlüssel (1.8.0)
     db.data.sessions = db.data.sessions.filter((s) => s.userId !== u.id);
     db.save();
     auth.audit(req.user, 'users.resetPassword', { user: u.username });
@@ -147,10 +161,12 @@ r.delete('/users/:uid', json, requirePerm('users.manage'), A(async (req) => {
   if (!u) throw new HttpError(404, 'Benutzer nicht gefunden');
   if (u.role === 'owner') throw new HttpError(403, 'Der Besitzer kann nicht gelöscht werden');
   if (u.id === req.user.id) throw new HttpError(400, 'Du kannst dich nicht selbst löschen');
+  guardTarget(req, u);
   db.data.users = db.data.users.filter((x) => x.id !== u.id);
   db.data.sessions = db.data.sessions.filter((s) => s.userId !== u.id);
-  // Server, die dem Benutzer gehörten, gehen an den Löschenden über
-  for (const s of db.data.servers) if (s.ownerId === u.id) s.ownerId = req.user.id;
+  // Server, die dem Benutzer gehörten, gehen an den Löschenden über – an Nicht-Admins nicht (sonst Rechte-Erbe), dann an den Besitzer
+  const heir = auth.isAdmin(req.user) ? req.user.id : (db.data.users.find((x) => x.role === 'owner') || req.user).id;
+  for (const s of db.data.servers) if (s.ownerId === u.id) s.ownerId = heir;
   db.save();
   auth.audit(req.user, 'users.delete', { user: u.username });
   liveUsers(u.id);
@@ -188,7 +204,7 @@ r.post('/invites', json, requirePerm('users.manage'), A(async (req) => {
     maxUses: Number(b.maxUses) || 1, uses: 0, note: String(b.note || '').slice(0, 100),
     role: b.role === 'admin' && auth.isAdmin(req.user) ? 'admin' : 'member',
     perms: (b.perms || []).filter((p) => auth.GLOBAL_PERMS[p] && auth.has(req.user, p)),
-    servers, allServers: Array.isArray(b.allServers) && b.allServers.length ? b.allServers.filter((p) => auth.SERVER_PERMS[p]) : null,
+    servers, allServers: grantAll(req.user, b.allServers),
   };
   db.data.invites.push(inv);
   db.save();
@@ -205,11 +221,13 @@ r.delete('/invites/:iid', requirePerm('users.manage'), A(async (req) => {
 }));
 
 // ---------- Einstellungen ----------
-function publicSettings() {
+function publicSettings(user) {
   const s = db.data.settings;
-  return { panelName: s.panelName, lang: s.lang || 'de', publicUrl: s.publicUrl, versionRefreshMinutes: s.versionRefreshMinutes, autoPrefetch: s.autoPrefetch, defaultBindIp: s.defaultBindIp, safetyBackups: s.safetyBackups !== false, webhooks: s.webhooks || [], storage: storage.settings(), webhookEvents: Object.fromEntries(Object.entries(webhooks.EVENTS).map(([k, v]) => [k, v.label])) };
+  // Webhook-URLs sind Geheimnisse (Discord-Token in der URL) – nur für Panel-Einstellungen sichtbar
+  const hooks = (s.webhooks || []).map((w) => (user && auth.has(user, 'panel.settings') ? w : { ...w, url: '' }));
+  return { panelName: s.panelName, lang: s.lang || 'de', publicUrl: s.publicUrl, versionRefreshMinutes: s.versionRefreshMinutes, autoPrefetch: s.autoPrefetch, defaultBindIp: s.defaultBindIp, safetyBackups: s.safetyBackups !== false, webhooks: hooks, storage: storage.settings(), webhookEvents: Object.fromEntries(Object.entries(webhooks.EVENTS).map(([k, v]) => [k, v.label])) };
 }
-r.get('/settings', A(async () => publicSettings()));
+r.get('/settings', A(async (req) => publicSettings(req.user)));
 r.patch('/settings', json, requirePerm('panel.settings'), A(async (req) => {
   const b = req.body || {};
   const s = db.data.settings;
@@ -238,10 +256,12 @@ r.patch('/settings', json, requirePerm('panel.settings'), A(async (req) => {
   }
   db.save();
   auth.audit(req.user, 'panel.settings', Object.keys(b));
-  return publicSettings();
+  return publicSettings(req.user);
 }));
 r.post('/webhooks/test', json, requirePerm('panel.settings'), A(async (req) => {
-  await webhooks.send({ url: req.body.url }, `✅ Test von **${db.data.settings.panelName}** – Webhooks funktionieren!`, 0x34c759);
+  const url = String((req.body && req.body.url) || '');
+  if (!/^https?:\/\//i.test(url)) throw new HttpError(400, 'Ungültige Webhook-Adresse – sie muss mit http:// oder https:// beginnen');
+  await webhooks.send({ url }, `✅ Test von **${db.data.settings.panelName}** – Webhooks funktionieren!`, 0x34c759);
   return { ok: true };
 }));
 
@@ -377,7 +397,7 @@ async function handleImport(req) {
   const dir = sysops.dataDir() + '.import-' + Date.now();
   await fsp.mkdir(dir, { recursive: true });
   try {
-    await pipeline(req, require('tar').x({ cwd: dir }));
+    await pipeline(req, require('tar').x({ cwd: dir, filter: require('../core/util').tarPlainOnly }));
     if (!fs.existsSync(path.join(dir, 'db.json'))) throw new HttpError(400, 'Ungültiges System-Archiv (keine db.json gefunden)');
     const j = JSON.parse(await fsp.readFile(path.join(dir, 'db.json'), 'utf8'));
     for (const s of j.servers || []) { s.javaPath = null; s.lastPid = null; }

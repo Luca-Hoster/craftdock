@@ -71,16 +71,25 @@ r.post('/setup', A(async (req, res) => {
 
 r.post('/login', A(async (req, res) => {
   const { username, password, totp } = req.body || {};
-  auth.rateLimit('login:' + req.ip);
-  const u = db.data.users.find((x) => x.username.toLowerCase() === String(username || '').toLowerCase());
-  if (!u || !auth.verifyPassword(String(password || ''), u.passHash)) throw new HttpError(401, 'Benutzername oder Passwort falsch');
+  // Sperre pro IP + Konto (wird bei Erfolg gelöscht) und pro IP insgesamt (läuft nur ab) – eine Anmeldung mit dem
+  // eigenen Konto setzt die Sperre für fremde Konten nicht mehr zurück (Sicherheitsprüfung 1.8.0)
+  const lname = String(username || '').toLowerCase().slice(0, 64);
+  auth.rateLimit('loginip:' + req.ip, 30);
+  auth.rateLimit('login:' + req.ip + ':' + lname);
+  const u = db.data.users.find((x) => x.username.toLowerCase() === lname);
+  if (!u) { auth.burnPasswordCheck(password); throw new HttpError(401, 'Benutzername oder Passwort falsch'); }
+  if (!auth.verifyPassword(String(password || ''), u.passHash)) throw new HttpError(401, 'Benutzername oder Passwort falsch');
   if (u.disabled) throw new HttpError(403, 'Dieses Konto ist deaktiviert');
   if (u.totp && u.totp.enabled) {
     if (!totp) return { needTotp: true };
-    if (!auth.verifyTotp(u.totp.secret, totp) && !(u.totp.recovery || []).includes(auth.sha(String(totp).trim()))) throw new HttpError(401, '2FA-Code ist falsch');
+    const step = auth.verifyTotp(u.totp.secret, totp);
+    const isRecovery = (u.totp.recovery || []).includes(auth.sha(String(totp).trim()));
+    // Ein Code gilt nur einmal (1.8.0)
+    if (!isRecovery && (!step || step <= (u.totp.lastStep || 0))) throw new HttpError(401, '2FA-Code ist falsch');
+    if (!isRecovery) u.totp.lastStep = step;
     u.totp.recovery = (u.totp.recovery || []).filter((h) => h !== auth.sha(String(totp).trim()));
   }
-  auth.clearRate('login:' + req.ip);
+  auth.clearRate('login:' + req.ip + ':' + lname);
   setCookie(req, res, auth.createSession(u, req));
   auth.audit(u, 'auth.login', { ip: req.ip });
   return { user: auth.publicUser(u) };
@@ -127,7 +136,12 @@ r.patch('/me', requireAuth, A(async (req) => {
   const { displayName, prefs, color } = req.body || {};
   if (displayName !== undefined) req.user.displayName = String(displayName).slice(0, 32) || req.user.username;
   if (color && /^#[0-9a-f]{6}$/i.test(color)) req.user.color = color;
-  if (prefs && typeof prefs === 'object') req.user.prefs = { ...(req.user.prefs || {}), ...prefs };
+  if (prefs && typeof prefs === 'object' && !Array.isArray(prefs)) {
+    // Größe begrenzen – sonst bläht jedes Konto db.json beliebig auf (1.8.0)
+    const next = { ...(req.user.prefs || {}), ...prefs };
+    if (Object.keys(next).length > 50 || JSON.stringify(next).length > 8192) throw new HttpError(400, 'Zu viele Einstellungen');
+    req.user.prefs = next;
+  }
   db.save();
   return { user: auth.publicUser(req.user) };
 }));
@@ -137,7 +151,8 @@ r.post('/me/password', requireAuth, A(async (req) => {
   reauth(req, current);
   auth.checkPasswordStrength(next);
   req.user.passHash = auth.hashPassword(next);
-  // Andere Sitzungen abmelden
+  // Andere Sitzungen abmelden und API-Schlüssel ungültig machen (wer das alte Passwort kannte, behält sonst Zugang)
+  req.user.apiKeys = [];
   db.data.sessions = db.data.sessions.filter((s) => s.userId !== req.user.id || (req.session && s.id === req.session.id));
   db.save();
   auth.audit(req.user, 'auth.passwordChanged');
@@ -164,6 +179,7 @@ r.post('/me/2fa/setup', requireAuth, A(async (req) => {
   return { secret, uri, svg };
 }));
 r.post('/me/2fa/enable', requireAuth, A(async (req) => {
+  reauth(req, req.body.password); // nur mit Passwort – sonst könnte ein gestohlenes Cookie den Besitzer aussperren (1.8.0)
   const secret = req.user.totpPending;
   if (!secret || !auth.verifyTotp(secret, req.body.code)) throw new HttpError(400, 'Code ist falsch – bitte erneut versuchen');
   const codes = Array.from({ length: 8 }, () => require('crypto').randomBytes(5).toString('hex'));
@@ -184,6 +200,7 @@ r.post('/me/2fa/disable', requireAuth, A(async (req) => {
 // ---------- API-Schlüssel ----------
 r.get('/me/keys', requireAuth, (req, res) => res.json((req.user.apiKeys || []).map(({ hash, ...k }) => k)));
 r.post('/me/keys', requireAuth, A(async (req) => {
+  reauth(req, req.body.password); // nur mit Passwort (1.8.0)
   const key = randomKey();
   req.user.apiKeys = req.user.apiKeys || [];
   const k = { id: id(4), name: String(req.body.name || 'API-Schlüssel').slice(0, 40), hash: auth.sha(key), prefix: key.slice(0, 10), created: Date.now(), lastUsed: null };

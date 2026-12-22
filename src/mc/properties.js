@@ -13,8 +13,14 @@ function parse(text) {
   return out;
 }
 const unescape = (v) => v.replace(/\\:/g, ':').replace(/\\=/g, '=').replace(/\\\\/g, '\\');
-const escape = (v) => String(v).replace(/\\/g, '\\\\').replace(/\n/g, '\\n');
+// Alle Steuerzeichen maskieren – ein \r würde Java sonst als Zeilenende lesen und eine neue Zeile einschleusen (1.8.0)
+const escape = (v) => String(v).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t')
+  .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const KEY_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
+// Weltordner-Name: nur ein einfacher Ordnername im Server-Ordner – kein ../, kein Pfad (Sicherheitsprüfung 1.8.0)
+const isLevelName = (v) => typeof v === 'string' && v.length > 0 && v.length <= 100 && !/[\/\\:*?"<>|\x00-\x1f]/.test(v) && !/^\.+$/.test(v.trim()) && v.trim() === v;
+const levelOf = (p) => (isLevelName(p && p['level-name']) ? p['level-name'] : 'world');
 async function read(file) {
   try { return parse(await fsp.readFile(file, 'utf8')); } catch { return {}; }
 }
@@ -23,18 +29,24 @@ async function update(file, changes) {
   let text = '';
   try { text = await fsp.readFile(file, 'utf8'); } catch {}
   const lines = text ? text.split(/\r?\n/) : ['#Minecraft server properties'];
+  if ('level-name' in changes && !isLevelName(String(changes['level-name']))) throw Object.assign(new Error('Ungültiger Weltname – nur ein Ordnername ohne / \\ : oder ..'), { status: 400 });
+  for (const k of Object.keys(changes)) if (!KEY_RE.test(k)) throw Object.assign(new Error(`Ungültiger Eintrag in server.properties: ${k.slice(0, 40)}`), { status: 400 });
   const left = { ...changes };
+  const seen = new Set();
   for (let n = 0; n < lines.length; n++) {
     const line = lines[n];
     if (!line || /^\s*[#!]/.test(line)) continue;
     const i = line.search(/[=:]/);
     if (i < 0) continue;
     const k = line.slice(0, i).trim();
+    if (seen.has(k)) { lines[n] = null; continue; } // doppelte Einträge eines geänderten Schlüssels entfernen (Java nimmt den letzten)
     if (k in left) {
       lines[n] = `${k}=${escape(left[k])}`;
       delete left[k];
+      seen.add(k);
     }
   }
+  for (let n = lines.length - 1; n >= 0; n--) if (lines[n] === null) lines.splice(n, 1);
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
   for (const [k, v] of Object.entries(left)) lines.push(`${k}=${escape(v)}`);
   await fsp.writeFile(file, lines.join('\n') + '\n');
@@ -89,4 +101,4 @@ const SCHEMA = [
   ]},
 ];
 
-module.exports = { parse, read, update, SCHEMA };
+module.exports = { isLevelName, levelOf, parse, read, update, SCHEMA };

@@ -74,7 +74,8 @@ export function motdToHtml(motd) {
     let s = c.text ? ansiToHtml(c.text) : '';
     if (c.extra) s += c.extra.map(walk).join('');
     const colors = { black: '#000', dark_blue: '#00a', dark_green: '#0a0', dark_aqua: '#0aa', dark_red: '#a00', dark_purple: '#a0a', gold: '#fa0', gray: '#aaa', dark_gray: '#555', blue: '#55f', green: '#5f5', aqua: '#5ff', red: '#f55', light_purple: '#f5f', yellow: '#ff5', white: '#fff' };
-    const col = c.color ? colors[c.color] || c.color : null;
+    // Nur bekannte Farbnamen oder #rrggbb – sonst könnte die Farbangabe aus dem style-Attribut ausbrechen (1.8.0)
+    const col = c.color ? colors[c.color] || (/^#[0-9a-f]{6}$/i.test(String(c.color)) ? c.color : null) : null;
     const st = [col ? `color:${col}` : '', c.bold ? 'font-weight:700' : '', c.italic ? 'font-style:italic' : ''].filter(Boolean).join(';');
     return st ? `<span style="${st}">${s}</span>` : s;
   };

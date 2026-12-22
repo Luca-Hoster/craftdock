@@ -52,6 +52,8 @@ app.use(mw.attach);
 
 // ---------- API ----------
 const api = express.Router();
+// API-Antworten sind nie eine Webseite: kein Skript, kein Einbetten (Sicherheitsprüfung 1.8.0)
+api.use((req, res, next) => { res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; sandbox"); next(); });
 api.use(express.json({ limit: '2mb' }));
 api.use(mw.csrf);
 api.get('/version', (req, res) => res.json({ version: VERSION, build: WEB_BUILD, node: process.version, platform: process.platform }));
@@ -91,8 +93,11 @@ function mapProxy(publicOnly) {
     if (!inst || !(await require('./mc/addonhooks').mapActive(inst).catch(() => false))) return res.status(404).send('Auf diesem Server ist keine Webkarte (mehr) installiert');
     if (publicOnly && !cfg.mapPublic) return res.status(404).send('Kein Zugriff');
     const target = req.originalUrl.replace(new RegExp(`^/(pub/)?map/${sid}`), '') || '/';
-    const pr = http.request({ host: '127.0.0.1', port: cfg.extraPorts.map, path: target, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${cfg.extraPorts.map}`, cookie: '' } }, (up) => {
-      res.writeHead(up.statusCode, up.headers);
+    const pr = http.request({ host: '127.0.0.1', port: cfg.extraPorts.map, path: target, method: req.method, headers: (() => { const hd = { ...req.headers, host: `127.0.0.1:${cfg.extraPorts.map}` }; for (const k of ['cookie', 'authorization', 'x-craftdock', 'x-setup-code']) delete hd[k]; return hd; })() }, (up) => {
+      // Die Karte darf keine Cookies auf der Panel-Adresse setzen (z. B. eine fremde Sitzung unterschieben, 1.8.0)
+      const hd = { ...up.headers };
+      delete hd['set-cookie'];
+      res.writeHead(up.statusCode, hd);
       up.pipe(res);
     });
     pr.on('error', (e) => { console.error('[Karten-Proxy]', e.message); if (!res.headersSent) res.status(502).send(require('./core/i18n').tr('Karte ist gerade nicht erreichbar (läuft der Server?)')); });

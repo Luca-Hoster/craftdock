@@ -1,6 +1,6 @@
 # CraftDock – Minecraft Server Panel
 
-*Ein System von **Luca-Hoster**.* · Version 1.7.9 · [English version](README.md)
+*Ein System von **Luca-Hoster**.* · Version 1.8.0 · [English version](README.md)
 
 CraftDock ist ein modernes Web-Panel, mit dem du Minecraft-Server auf deinem eigenen Rechner betreibst.
 Es installiert sich als Systemdienst auf Debian 12 / Ubuntu, läuft komplett auf deiner Hardware und

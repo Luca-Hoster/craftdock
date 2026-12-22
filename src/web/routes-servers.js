@@ -145,6 +145,9 @@ r.patch('/:sid', json, srv('settings'), A(async (req) => {
       v = String(v || '').trim();
     }
     if (k === 'javaMajor') v = v ? Number(v) : null;
+    // Programmdatei und Server-Argumente bestimmen, was gestartet wird – nur Admins; Java-Optionen geprüft (1.8.0)
+    if ((k === 'javaPath' || k === 'serverArgs') && (v || '') !== (c[k] || '') && !auth.isAdmin(req.user)) throw new HttpError(403, k === 'javaPath' ? 'Einen eigenen Java-Pfad können nur Admins setzen' : 'Server-Argumente können nur Admins ändern');
+    if (k === 'jvmArgs') { v = String(v || ''); if (!auth.isAdmin(req.user)) require('../core/util').checkJvmArgs(v); }
     if (k === 'sleep') v = { enabled: !!v.enabled, idleMinutes: Math.max(1, Number(v.idleMinutes) || 15), motd: v.motd ? String(v.motd).slice(0, 120) : undefined };
     if (k === 'mapPublic') v = !!v;
     if (k === 'extractMaxGB') v = Math.max(2, Math.min(10, Math.round(Number(v) || 10)));
@@ -363,7 +366,12 @@ r.post('/:sid/fix', json, srv('settings'), A(async (req) => {
 // ---------- Dateien ----------
 // Das RCON-Passwort wird nie an den Browser ausgeliefert (sonst könnten Nutzer ohne
 // Konsolenrecht darüber Befehle ausführen). CraftDock setzt es beim Start ohnehin neu.
-const isSecretFile = (inst, abs) => path.resolve(abs) === path.resolve(inst.dir, 'server.properties');
+// Auch bei anderer Schreibweise (Windows unterscheidet Groß/klein nicht) oder über einen Link (1.8.0)
+const isSecretFile = (inst, abs) => {
+  const real = (x) => { try { return fs.realpathSync.native(x); } catch { return path.resolve(x); } };
+  const norm = (x) => (process.platform === 'win32' ? x.toLowerCase() : x);
+  return norm(real(abs)) === norm(real(path.join(inst.dir, 'server.properties')));
+};
 const maskSecrets = (t) => t.replace(/^(rcon\.password=).*$/m, '$1•••••••• (' + require('../core/i18n').tr('von CraftDock verwaltet') + ')');
 const TEXT_EXT = /\.(txt|properties|json|json5|ya?ml|toml|cfg|conf|ini|log|md|sh|bat|cmd|js|mcmeta|mcfunction|sk|csv|xml|html|css|lang|secret|snbt|env|gitignore|list)$/i;
 async function isText(abs, size) {
@@ -445,8 +453,15 @@ r.put('/:sid/files/upload', srv('files.write'), A(async (req) => {
   const abs = safeJoin(req.inst.dir, rel);
   await fsp.mkdir(path.dirname(abs), { recursive: true });
   const tmp = abs + '.upload-' + id(3);
+  // Wie beim Hochladen in Stücken: genug Platz lassen und nicht mehr annehmen, als die Platte hergibt (1.8.0)
+  const st = await fsp.statfs(req.inst.dir).catch(() => null);
+  const room = st ? st.bavail * st.bsize - 2 * 1024 ** 3 : Infinity;
+  const len = Number(req.headers['content-length']) || 0;
+  if (len && len > room) throw new HttpError(507, 'Nicht genug Speicherplatz für diese Datei');
+  let got = 0;
+  const guard = new (require('stream').Transform)({ transform(c, _e, cb) { got += c.length; if (got > room) return cb(new HttpError(507, 'Nicht genug Speicherplatz für diese Datei')); cb(null, c); } });
   try {
-    await pipeline(req, fs.createWriteStream(tmp));
+    await pipeline(req, guard, fs.createWriteStream(tmp));
     await fsp.rename(tmp, abs);
   } catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
   auth.audit(req.user, 'files.upload', { path: rel }, req.inst.id);
@@ -557,8 +572,14 @@ r.get('/:sid/files/download', srv('files.read'), A(async (req, res) => {
     await sendZip(req, res, [{ abs, name: '' }], zipName);
     return;
   }
-  res.setHeader('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`);
-  if (isSecretFile(req.inst, abs)) return res.send(maskSecrets(await fsp.readFile(abs, 'utf8')));
+  // Nur Bilder dürfen im Browser angezeigt werden; alles andere ist ein Download ohne Skript-Ausführung (1.8.0)
+  const IMG = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+  const img = IMG[path.extname(name).slice(1).toLowerCase()];
+  const inline = !!req.query.inline && !!img;
+  res.setHeader('Content-Type', inline ? img : 'application/octet-stream');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`);
+  if (isSecretFile(req.inst, abs)) return res.end(maskSecrets(await fsp.readFile(abs, 'utf8')));
   res.setHeader('Content-Length', st.size);
   await pipeline(fs.createReadStream(abs), res);
 }));
@@ -814,15 +835,30 @@ r.get('/:sid/backups/:bid/download', srv('backups'), A(async (req, res) => {
 
 // ---------- Zeitpläne ----------
 r.get('/:sid/schedules', srv('view'), (req, res) => res.json(db.data.schedules.filter((s) => s.serverId === req.inst.id)));
+// Ein Zeitplan darf nur auslösen, was der Benutzer auch selbst darf (Sicherheitsprüfung 1.8.0)
+const SCHED_NEED = { command: 'console.write', broadcast: 'console.write', start: 'power', stop: 'power', restart: 'power', backup: 'backups' };
+function schedAllowed(req, sched) {
+  const need = SCHED_NEED[sched && sched.action && sched.action.type];
+  if (need && !auth.has(req.user, need, req.inst.id)) throw new HttpError(403, 'Für diese Zeitplan-Aktion fehlt dir das passende Recht');
+}
 r.post('/:sid/schedules', json, srv('schedules'), A(async (req) => {
-  try { return scheduler.upsert(req.inst.id, req.body || {}); } catch (e) { throw new HttpError(400, e.message); }
+  schedAllowed(req, req.body || {});
+  let out;
+  try { out = scheduler.upsert(req.inst.id, req.body || {}); } catch (e) { throw new HttpError(400, e.message); }
+  auth.audit(req.user, 'schedule.create', { name: out && out.name, action: (req.body.action || {}).type }, req.inst.id);
+  return out;
 }));
 r.patch('/:sid/schedules/:id', json, srv('schedules'), A(async (req) => {
   const s = db.data.schedules.find((x) => x.id === req.params.id && x.serverId === req.inst.id);
   if (!s) throw new HttpError(404, 'Zeitplan nicht gefunden');
-  try { return scheduler.upsert(req.inst.id, { ...s, ...req.body }, s); } catch (e) { throw new HttpError(400, e.message); }
+  schedAllowed(req, s); schedAllowed(req, { ...s, ...req.body });
+  let out;
+  try { out = scheduler.upsert(req.inst.id, { ...s, ...req.body }, s); } catch (e) { throw new HttpError(400, e.message); }
+  auth.audit(req.user, 'schedule.update', { name: s.name }, req.inst.id);
+  return out;
 }));
 r.delete('/:sid/schedules/:id', srv('schedules'), A(async (req) => {
+  auth.audit(req.user, 'schedule.delete', { id: req.params.id }, req.inst.id);
   db.data.schedules = db.data.schedules.filter((x) => !(x.id === req.params.id && x.serverId === req.inst.id));
   db.save();
   return { ok: true };
@@ -830,6 +866,8 @@ r.delete('/:sid/schedules/:id', srv('schedules'), A(async (req) => {
 r.post('/:sid/schedules/:id/run', srv('schedules'), A(async (req) => {
   const s = db.data.schedules.find((x) => x.id === req.params.id && x.serverId === req.inst.id);
   if (!s) throw new HttpError(404, 'Zeitplan nicht gefunden');
+  schedAllowed(req, s);
+  auth.audit(req.user, 'schedule.run', { name: s.name, action: (s.action || {}).type }, req.inst.id);
   scheduler.run(s, true);
   return { ok: true };
 }));
@@ -838,7 +876,7 @@ r.post('/:sid/schedules/:id/run', srv('schedules'), A(async (req) => {
 r.get('/:sid/worlds', srv('view'), A(async (req) => {
   const i = req.inst;
   const p = await props.read(path.join(i.dir, 'server.properties'));
-  const level = p['level-name'] || 'world';
+  const level = props.levelOf(p);
   const out = [];
   for (const e of await fsp.readdir(i.dir, { withFileTypes: true }).catch(() => [])) {
     if (!e.isDirectory()) continue;
@@ -856,9 +894,10 @@ r.post('/:sid/worlds/reset', json, srv('files.write'), A(async (req) => {
   const wasRunning = !!i.proc;
   if (wasRunning) await i.stop('world-reset');
   const p = await props.read(path.join(i.dir, 'server.properties'));
-  const level = p['level-name'] || 'world';
+  if (p['level-name'] && !props.isLevelName(p['level-name'])) throw new HttpError(400, 'Ungültiger Weltname in server.properties – bitte zuerst einen einfachen Ordnernamen eintragen');
+  const level = props.levelOf(p);
   for (const w of [level, level + '_nether', level + '_the_end']) {
-    const abs = path.join(i.dir, w);
+    const abs = safeJoin(i.dir, w);
     if (fs.existsSync(abs)) await manager.trashFile(i, w, abs, req.user);
   }
   if (req.body.seed !== undefined) await props.update(path.join(i.dir, 'server.properties'), { 'level-seed': String(req.body.seed) });
@@ -867,7 +906,9 @@ r.post('/:sid/worlds/reset', json, srv('files.write'), A(async (req) => {
   return { ok: true };
 }));
 r.post('/:sid/worlds/activate', json, srv('config'), A(async (req) => {
-  await props.update(path.join(req.inst.dir, 'server.properties'), { 'level-name': String(req.body.name) });
+  const name = String((req.body || {}).name || '');
+  if (!props.isLevelName(name)) throw new HttpError(400, 'Ungültiger Weltname – nur ein Ordnername ohne / \\ : oder ..');
+  await props.update(path.join(req.inst.dir, 'server.properties'), { 'level-name': name });
   return { ok: true, restartRequired: !!req.inst.proc };
 }));
 

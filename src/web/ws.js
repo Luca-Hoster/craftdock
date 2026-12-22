@@ -18,6 +18,15 @@ function attach(server) {
 
   server.on('upgrade', (req, socket, head) => {
     if (!req.url.startsWith('/ws')) return socket.destroy();
+    // Nur von der eigenen Panel-Seite – fremde Seiten (auch Subdomains/andere Ports) dürfen nicht mitlesen (1.8.0)
+    const origin = req.headers.origin;
+    if (origin) {
+      let oh = '';
+      try { oh = new URL(origin).host.toLowerCase(); } catch {}
+      const ok = [req.headers.host, req.headers['x-forwarded-host']].filter(Boolean).map((x) => String(x).split(',')[0].trim().toLowerCase());
+      try { const pu = require('../core/db').data.settings.publicUrl; if (pu) ok.push(new URL(pu).host.toLowerCase()); } catch {}
+      if (!oh || !ok.includes(oh)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy(); }
+    }
     const a = auth.authFromReq(req);
     if (!a) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
     wss.handleUpgrade(req, socket, head, (ws) => {

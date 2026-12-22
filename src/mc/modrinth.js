@@ -71,7 +71,7 @@ function folderFor(inst, versionLoaders = [], projectType) {
 }
 async function datapackDir(inst) {
   const p = await props.read(path.join(inst.dir, 'server.properties'));
-  return path.join(p['level-name'] || 'world', 'datapacks');
+  return path.join(props.levelOf(p), 'datapacks');
 }
 
 // ---------- Suche ----------
@@ -264,14 +264,24 @@ async function updateAddon(inst, projectId, versionId, log) {
   return installProject(inst, projectId, { versionId, log });
 }
 
-async function toggle(inst, folder, file) {
-  const abs = safeJoin(inst.dir, path.join(folder, file));
+// Nur echte Add-on-Dateien in mods/, plugins/ oder dem Datapack-Ordner – nie beliebige Serverdateien (1.8.0)
+async function addonPath(inst, folder, file) {
+  folder = String(folder || ''); file = String(file || '');
+  const dirs = ['mods', 'plugins', (await datapackDir(inst)).replace(/\\/g, '/')];
+  if (!dirs.includes(folder.replace(/\\/g, '/')) || path.basename(file) !== file || !/\.(jar|zip)(\.disabled)?$/i.test(file)) {
+    throw Object.assign(new Error('Das ist keine Add-on-Datei'), { status: 400 });
+  }
+  return { folder, file, abs: safeJoin(inst.dir, path.join(folder, file)) };
+}
+async function toggle(inst, folder0, file0) {
+  const { file, abs } = await addonPath(inst, folder0, file0);
   const target = file.endsWith('.disabled') ? abs.replace(/\.disabled$/, '') : abs + '.disabled';
+  if (fs.existsSync(target)) throw Object.assign(new Error('Es gibt diese Datei schon in der anderen Form (aktiv/deaktiviert)'), { status: 409 });
   await fsp.rename(abs, target);
 }
 
-async function removeAddon(inst, folder, file, user) {
-  const abs = safeJoin(inst.dir, path.join(folder, file));
+async function removeAddon(inst, folder0, file0, user) {
+  const { folder, file, abs } = await addonPath(inst, folder0, file0);
   await require('./manager').trashFile(inst, path.join(folder, file).replace(/\\/g, '/'), abs, user);
   const t = await tracking(inst);
   for (const [k, v] of Object.entries(t)) if (v.folder === folder && (v.file === file || v.file + '.disabled' === file)) delete t[k];
@@ -279,10 +289,12 @@ async function removeAddon(inst, folder, file, user) {
 }
 
 // ---------- Modpacks (.mrpack) ----------
+const PACK_HOSTS = ['cdn.modrinth.com', 'github.com', 'raw.githubusercontent.com', 'gitlab.com'];
+const PACK_HOST = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && PACK_HOSTS.includes(x.hostname.toLowerCase()); } catch { return false; } };
 async function installModpack(inst, spec, ctx) {
   const AdmZip = require('adm-zip');
-  let packFile = spec.file;
-  if (!packFile) {
+  let packFile = null;
+  {
     const vs = await fetchJson(`${API()}/project/${spec.projectId}/version`, { ttl: 5 * 60e3 });
     const v = spec.versionId ? vs.find((x) => x.id === spec.versionId) : vs.find((x) => x.version_type === 'release') || vs[0];
     if (!v) throw new Error('Modpack-Version nicht gefunden');
@@ -317,8 +329,11 @@ async function installModpack(inst, spec, ctx) {
     const dest = safeJoin(inst.dir, f.path);
     if (fs.existsSync(dest)) continue;
     let ok = false;
-    for (const url of f.downloads) {
-      try { await download(url, dest, { sha512: f.hashes.sha512 }); ok = true; break; } catch {}
+    // Nur mit SHA-512 und nur von den Hosts, die das Modrinth-Format erlaubt (kein Abruf interner Adressen, 1.8.0)
+    const want = f.hashes && typeof f.hashes.sha512 === 'string' && /^[a-f0-9]{128}$/i.test(f.hashes.sha512) ? f.hashes.sha512 : null;
+    for (const url of (want ? f.downloads || [] : [])) {
+      if (!PACK_HOST(url)) continue;
+      try { await download(url, dest, { sha512: want, maxBytes: 2 * 1024 ** 3 }); ok = true; break; } catch {}
     }
     if (!ok) ctx.log(`⚠ Konnte ${f.path} nicht laden`);
   }

@@ -94,7 +94,8 @@ const VIEWS = {
           h('div.col.gap-12', {}, h('p', {}, '1. Scanne den QR-Code mit einer Authenticator-App (z. B. Google Authenticator, Aegis, 1Password).'), h('p.small.muted', {}, 'Oder gib den Schlüssel manuell ein:'), h('code', { style: { wordBreak: 'break-all' } }, r.secret), h('p', {}, '2. Gib den angezeigten Code ein:'), code)),
         foot: (s) => [h('button.btn', { onclick: () => s.close() }, 'Abbrechen'), h('button.btn.primary', { onclick: (e) => busy(e.currentTarget, async () => {
           try {
-            const res = await api.post('/auth/me/2fa/enable', { code: code.value });
+            const pw = await askPassword('2FA aktivieren', 'Zur Sicherheit: Bitte bestätige mit deinem Passwort.'); if (!pw) return;
+            const res = await api.post('/auth/me/2fa/enable', { code: code.value, password: pw });
             s.close(); S.me.totp = true; render2fa();
             sheet({ title: 'Wiederherstellungscodes', icon: 'key', body: h('div.col.gap-12', {}, h('p.muted', {}, 'Bewahre diese Codes sicher auf. Jeder funktioniert einmal, falls du dein Handy verlierst.'), h('pre', { style: { background: 'var(--card-2)', padding: '12px', borderRadius: '10px', fontFamily: 'var(--mono)', columns: 2 } }, res.recovery.join('\n')), copyField(res.recovery.join(' '))) });
           } catch (err) { toastError(err); }
@@ -109,10 +110,10 @@ const VIEWS = {
       group(twofa,
         h('div.setting.stack', {}, h('div.s-text', {}, h('div.s-title', {}, 'Passwort ändern'), h('div.s-desc', {}, 'Andere Sitzungen werden dabei abgemeldet.')),
           h('div.row.wrap.pw-row', {}, h('div.field.grow', {}, h('label', {}, 'Aktuelles Passwort'), cur), h('div.field.grow', {}, h('label', {}, 'Neues Passwort'), nw),
-            h('button.btn.primary', { style: { alignSelf: 'flex-end' }, onclick: (e) => busy(e.currentTarget, async () => { try { await api.post('/auth/me/password', { current: cur.value, next: nw.value }); cur.value = nw.value = ''; toast('Passwort geändert', '', 'success'); loadSessions(); } catch (err) { toastError(err); } }) }, 'Ändern')))),
+            h('button.btn.primary', { style: { alignSelf: 'flex-end' }, onclick: (e) => busy(e.currentTarget, async () => { try { await api.post('/auth/me/password', { current: cur.value, next: nw.value }); cur.value = nw.value = ''; toast('Passwort geändert', 'Andere Geräte sind abgemeldet, API-Schlüssel wurden gelöscht', 'success'); loadSessions(); loadKeys(); } catch (err) { toastError(err); } }) }, 'Ändern')))),
       h('div.group-title', {}, 'Aktive Sitzungen'),
       h('div.settings-group', {}, sessionsEl),
-      h('div.row', { style: { margin: '22px 4px 8px' } }, h('div.group-title.grow', { style: { margin: 0 } }, 'API-Schlüssel'), h('button.btn.sm', { onclick: async () => { const n = await ask('Neuer API-Schlüssel', { label: 'Name', placeholder: 'z. B. Discord-Bot' }); if (!n) return; const r = await api.post('/auth/me/keys', { name: n }); loadKeys(); sheet({ title: 'API-Schlüssel', icon: 'key', body: h('div.col.gap-12', {}, h('p.muted', {}, 'Wird nur einmal angezeigt:'), copyField(r.key)) }); } }, ic('plus'), 'Erstellen')),
+      h('div.row', { style: { margin: '22px 4px 8px' } }, h('div.group-title.grow', { style: { margin: 0 } }, 'API-Schlüssel'), h('button.btn.sm', { onclick: async () => { const n = await ask('Neuer API-Schlüssel', { label: 'Name', placeholder: 'z. B. Discord-Bot' }); if (!n) return; const pw = await askPassword('API-Schlüssel erstellen', 'Zur Sicherheit: Bitte bestätige mit deinem Passwort.'); if (!pw) return; let r; try { r = await api.post('/auth/me/keys', { name: n, password: pw }); } catch (e) { return toastError(e); } loadKeys(); sheet({ title: 'API-Schlüssel', icon: 'key', body: h('div.col.gap-12', {}, h('p.muted', {}, 'Wird nur einmal angezeigt:'), copyField(r.key)) }); } }, ic('plus'), 'Erstellen')),
       h('div.settings-group', {}, keysEl),
       apiHelp());
     render2fa(); loadSessions(); loadKeys();
