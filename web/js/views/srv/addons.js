@@ -50,6 +50,7 @@ export default async function addonsTab(ctx) {
   const can = (srv.perms || []).includes('addons');
   const kindName = srv.loader ? { mods: 'Mods', plugins: 'Plugins', both: 'Mods & Plugins', datapacks: 'Datapacks' }[srv.loader.addonKind] || 'Add-ons' : 'Add-ons';
   let view = 'installed';
+  let show = 'all'; // Filter der installierten Add-ons (1.9.0)
   const el = h('div.col.gap-16');
   const body = h('div');
   const restartBanner = h('div');
@@ -158,12 +159,17 @@ export default async function addonsTab(ctx) {
     const nUpd = Object.keys(updates).length;
     const filter = h('input.input', { type: 'search', placeholder: 'Filtern …', autocomplete: 'off' });
     const listEl = h('div.list');
+    // Nur bestimmte Add-ons zeigen (1.9.0) – Auswahl bleibt beim Neuladen der Liste stehen
+    const SHOW = { all: () => true, update: (a) => !!(a.projectId && updates[a.projectId]), off: (a) => !a.enabled, unknown: (a) => !a.projectId };
+    const count = (k) => list.filter(SHOW[k]).length;
+    const showSel = select([{ value: 'all', label: `Alle (${list.length})` }, { value: 'update', label: `Update verfügbar (${count('update')})` }, { value: 'off', label: `Deaktiviert (${count('off')})` }, { value: 'unknown', label: `Unbekannt (${count('unknown')})` }], show, (v) => { show = v; draw(); }, 'addon-show');
+    showSel.setAttribute('aria-label', t('Add-ons filtern'));
     const draw = () => {
       const q = filter.value.toLowerCase();
-      const items = list.filter((a) => !q || a.title.toLowerCase().includes(q) || a.file.toLowerCase().includes(q));
+      const items = list.filter(SHOW[show]).filter((a) => !q || a.title.toLowerCase().includes(q) || a.file.toLowerCase().includes(q));
       mount(listEl, items.length ? items.map((a) => {
         const upd = a.projectId && updates[a.projectId];
-        return h('div.list-item', { style: { opacity: a.enabled ? 1 : 0.55 } },
+        return h('div.list-item' + (upd && can ? '.addon-upd' : ''), { style: { opacity: a.enabled ? 1 : 0.55 } },
           h('div.addon-icon.sm', {}, extImg(a.icon) ? h('img', { src: extImg(a.icon), loading: 'lazy' }) : ic('puzzle')),
           h('div.grow', { style: { minWidth: 0 } },
             h('div.li-title.row', {}, h('span.ellipsis', {}, a.title), a.version ? h('span.badge', {}, a.version) : null, a.dependency ? h('span.badge', {}, 'Abhängigkeit') : null, !a.projectId ? h('span.badge.orange', { title: 'Nicht auf Modrinth gefunden – manuell installiert' }, 'Unbekannt') : null, upd ? h('span.badge.accent', {}, ic('arrowUp'), upd.version) : null),
@@ -176,13 +182,13 @@ export default async function addonsTab(ctx) {
             can ? '-' : null,
             can ? { label: 'Entfernen', icon: 'trash', danger: true, onClick: async () => { if (await confirm({ title: `${a.title} entfernen?`, text: 'Die Datei landet im Papierkorb.', ok: 'Entfernen', danger: true })) { try { await api.post(`/servers/${sid}/addons/remove`, { folder: a.folder, file: a.file }); toast('Entfernt', a.title, 'success'); needRestart(); installed(); } catch (err) { toastError(err); } } } } : null,
           ]) }, ic('more')));
-      }) : empty('puzzle', list.length ? 'Keine Treffer' : `Noch keine ${kindName}`, list.length ? '' : 'Unter „Empfohlen" oder „Entdecken" findest du tausende Erweiterungen – passend zu deiner Version.', !list.length ? h('button.btn.primary.mt-8', { onclick: () => { view = 'featured'; seg.set('featured'); render(); } }, ic('star'), 'Empfehlungen ansehen') : null));
+      }) : empty('puzzle', list.length ? (show === 'update' && !q ? 'Alles aktuell' : 'Keine Treffer') : `Noch keine ${kindName}`, list.length ? '' : 'Unter „Empfohlen" oder „Entdecken" findest du tausende Erweiterungen – passend zu deiner Version.', !list.length ? h('button.btn.primary.mt-8', { onclick: () => { view = 'featured'; seg.set('featured'); render(); } }, ic('star'), 'Empfehlungen ansehen') : null));
     };
     filter.addEventListener('input', draw);
     const hadFocus = old && document.activeElement === old;
     if (old) filter.value = old.value;
     mount(body, h('div.col.gap-12', {},
-      stickyBar(h('div.row.wrap', {}, h('div.input-wrap.addon-filter', {}, ic('search'), filter), h('span.small.muted', {}, `${list.length} installiert · ${list.filter((a) => !a.enabled).length} deaktiviert`), h('span.spacer'),
+      stickyBar(h('div.row.wrap', {}, h('div.input-wrap.addon-filter', {}, ic('search'), filter), showSel, h('span.spacer'),
         nUpd && can ? h('button.btn.sm.primary', { onclick: (e) => busy(e.currentTarget, async () => { for (const [pid, u] of Object.entries(updates)) { try { await api.post(`/servers/${sid}/addons/update`, { projectId: pid, versionId: u.versionId }); } catch (err) { toastError(err, 'Update fehlgeschlagen'); } } toast('Updates installiert', `${nUpd} Add-ons`, 'success'); needRestart(); installed(); }) }, ic('arrowUp'), `Alle ${nUpd} aktualisieren`) : h('span.small.muted', {}, '✓ Alles aktuell'),
         isModServer && can ? h('button.btn.sm', { title: 'Mods finden, die nur im Spiel (Client) laufen und den Server abstürzen lassen', onclick: clientCheck }, ic('wand'), 'Client-Mods prüfen') : null,
         h('button.btn.sm.icon', { title: 'Neu laden', onclick: installed }, ic('refresh')))),

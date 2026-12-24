@@ -185,6 +185,20 @@ async function installProject(inst, idOrSlug, { versionId, log = () => {}, seen 
   return t2[proj.id];
 }
 
+// Aktuelle Bild-Adressen (1.9.0): Ändert ein Projekt sein Bild, löscht Modrinth oft das alte – die bei der Installation
+// gemerkte Adresse führte dann ins Leere. Höchstens 2,5 s warten; klappt es nicht, gilt die gemerkte Adresse.
+async function currentIcons(ids) {
+  const out = new Map();
+  const parts = [];
+  for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
+  const all = Promise.all(parts.map((p) => fetchJson(`${API()}/projects?${q({ ids: p })}`, { ttl: 6 * 3600e3 })
+    .then((list) => { for (const x of list) out.set(x.id, x.icon_url || null); }).catch(() => {})));
+  let timer;
+  await Promise.race([all, new Promise((r) => { timer = setTimeout(r, 2500); })]);
+  clearTimeout(timer);
+  return new Map(out);
+}
+
 // ---------- Liste installierter Add-ons (inkl. Erkennung unbekannter JARs) ----------
 async function listInstalled(inst) {
   const t = await tracking(inst);
@@ -200,11 +214,12 @@ async function listInstalled(inst) {
     }
   }
   const byFile = new Map(Object.values(t).map((x) => [x.folder + '/' + x.file, x]));
+  const icons = await currentIcons(Object.keys(t));
   const unknown = [];
   for (const f of files) {
     const base = f.file.replace(/\.disabled$/, '');
     const tr = byFile.get(f.folder + '/' + base);
-    if (tr) Object.assign(f, { projectId: tr.projectId, title: tr.title, icon: tr.icon, version: tr.version, versionId: tr.versionId, slug: tr.slug, sha1: tr.sha1, dependency: tr.dependency });
+    if (tr) Object.assign(f, { projectId: tr.projectId, title: tr.title, icon: icons.has(tr.projectId) ? icons.get(tr.projectId) : tr.icon, version: tr.version, versionId: tr.versionId, slug: tr.slug, sha1: tr.sha1, dependency: tr.dependency });
     else unknown.push(f);
   }
   // Unbekannte Dateien über Hash bei Modrinth identifizieren

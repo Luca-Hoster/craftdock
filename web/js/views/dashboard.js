@@ -4,6 +4,7 @@ import { h, ic, mount, bytes, num, duration, statusBadge, empty, segmented, coun
 import { langFlag } from '../i18n.js';
 import { LineChart, ring, color, tpsColor } from '../chart.js';
 import { go, openCreate } from '../app.js';
+import { groupHead, openOrder } from './order.js';
 import { serverIcon, powerButtons, statTile, tpsText, showUpdate } from './common.js';
 
 export default async function dashboard(ctx) {
@@ -164,7 +165,7 @@ export default async function dashboard(ctx) {
 
   // ---------- Server ----------
   const grid = h('div.grid.auto.stagger');
-  page.append(h('div.row.mt-24', { style: { marginBottom: '12px' } }, h('h2.grow', {}, 'Server'), h('span.muted.small', {}, '')), grid);
+  page.append(h('div.row.mt-24', { style: { marginBottom: '12px' } }, h('h2.grow', {}, 'Server'), S.servers.size > 1 ? h('button.btn.sm', { onclick: openOrder }, ic('list'), 'Ordnen') : null), grid);
   const cards = new Map();
 
   function card(s) {
@@ -210,25 +211,35 @@ export default async function dashboard(ctx) {
     }
   }
   function renderGrid() {
-    const list = S.sortedServers();
+    const groups = S.serverGroups();
+    const list = groups.flatMap((g) => g.servers);
     if (!list.length) {
       cards.clear();
       mount(grid, h('div.card.span-all', {}, empty('server', 'Noch keine Server', 'Erstelle deinen ersten Minecraft-Server – Paper, Fabric, Forge, NeoForge, Folia und viele mehr. Java wird automatisch eingerichtet.', S.has('servers.create') ? h('button.btn.primary.lg.mt-8', { onclick: () => openCreate() }, ic('plus'), 'Server erstellen') : null)));
       return;
     }
     const ids = new Set(list.map((s) => s.id));
-    for (const [id, c] of cards) if (!ids.has(id)) { c.chart.destroy(); cards.delete(id); }
+    for (const [id, c] of cards) if (!ids.has(id)) { c.chart.destroy(); c.el.remove(); cards.delete(id); }
     if (grid.querySelector('.empty')) grid.innerHTML = '';
-    list.forEach((s, i) => {
-      let c = cards.get(s.id);
-      if (!c) { c = card(s); cards.set(s.id, c); }
-      if (grid.children[i] !== c.el) grid.insertBefore(c.el, grid.children[i] || null);
-      updateCard(c);
-    });
+    // Gruppen-Überschriften (1.9.0) stehen als ganze Zeile zwischen den Kacheln; zugeklappt sind die Kacheln nur versteckt
+    for (const el of grid.querySelectorAll('.grid-group')) el.remove();
+    let i = 0;
+    const place = (el) => { if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] || null); i++; };
+    for (const g of groups) {
+      if (g.head) place(groupHead(g, 'grid-group'));
+      for (const s of g.servers) {
+        let c = cards.get(s.id);
+        if (!c) { c = card(s); cards.set(s.id, c); }
+        place(c.el);
+        c.el.classList.toggle('hidden', g.closed);
+        updateCard(c);
+      }
+    }
   }
   renderGrid();
   renderBanners();
   updateTiles();
+  cleanups.push(S.on('layout', renderGrid));
   cleanups.push(S.on('servers', () => { renderGrid(); renderBanners(); updateTiles(); }));
   cleanups.push(S.on('stats', ({ sid, stats, t }) => {
     const c = cards.get(sid);

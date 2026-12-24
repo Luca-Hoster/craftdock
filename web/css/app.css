@@ -1099,3 +1099,31 @@ tr.skel-row td { border-bottom-color: transparent; }
 @media (max-width: 480px) {
   .breadcrumbs { flex-basis: 100%; }
 }
+
+/* ---------- Server ordnen, Gruppen (1.9.0) ---------- */
+.group-head { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; border: 0; background: none; color: var(--text-3); font: inherit; font-weight: 600; text-align: left; cursor: pointer; border-radius: 8px; transition: background var(--t-fast), color var(--t-fast); }
+.group-head:hover { color: var(--text); }
+.group-head > svg { width: 12px; height: 12px; flex: none; transition: transform var(--t-fast); }
+.group-head.closed > svg { transform: rotate(-90deg); }
+.group-count { flex: none; font-weight: 500; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.nav-group { font-size: 12px; padding: 6px 10px; margin-top: 4px; }
+.nav-group:first-child { margin-top: 0; }
+.nav-group:hover { background: var(--hover); }
+.nav-group .group-count { margin-left: auto; }
+.grid-group { grid-column: 1 / -1; font-size: 14px; color: var(--text-2); padding: 4px 2px; }
+.order-list { user-select: none; -webkit-user-select: none; }
+.order-group { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 10px 6px 4px 4px; color: var(--text-2); font-size: 13px; }
+.order-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 6px 7px 4px; margin-bottom: 6px; border-radius: 10px; background: var(--card-2); }
+.order-row > .grow, .order-group > .grow { min-width: 0; }
+.order-row .icon-btn, .order-group .icon-btn { flex: none; }
+.order-grip { flex: none; width: 34px; height: 34px; display: grid; place-items: center; color: var(--text-3); cursor: grab; touch-action: none; }
+.order-row .server-icon { width: 32px; height: 32px; border-radius: 8px; flex: none; }
+.order-grip svg { width: 16px; height: 16px; }
+.order-row.dragging { position: fixed; z-index: 3000; margin: 0; cursor: grabbing; pointer-events: none; box-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(var(--accent-rgb), 0.6); }
+.order-gap { border-radius: 10px; margin-bottom: 6px; border: 1.5px dashed rgba(var(--accent-rgb), 0.55); }
+.order-empty { padding: 10px 12px; margin-bottom: 6px; border-radius: 10px; border: 1px dashed var(--sep); }
+select.input.addon-show { width: auto; max-width: 100%; flex: none; }
+.addon-icon img.img-wait { visibility: hidden; }
+@media (max-width: 640px) { select.input.addon-show { flex: 1 1 150px; min-width: 0; } }
+/* Handy: Update-Knopf und Schalter in eine eigene Zeile, sonst lag der Knopf über der Versionsnummer */
+@media (max-width: 640px) { .list-item.addon-upd { justify-content: flex-end; } .list-item.addon-upd > .grow { flex: 1 1 calc(100% - 50px); } }

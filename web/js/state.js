@@ -41,9 +41,40 @@ class Store extends EventTarget {
     this.emit('notifications');
   }
   get unread() { return this.notifications.filter((n) => !n.read).length; }
-  sortedServers() {
+  // Eigene Anordnung (1.9.0), je Benutzer in den Konto-Einstellungen:
+  // prefs.srvLayout = { sort: 'auto'|'name'|'own', groups: [{ id, name, servers: [id] }], rest: [id] }
+  get layout() {
+    const l = (this.me && this.me.prefs && this.me.prefs.srvLayout) || {};
+    const ids = (x) => (Array.isArray(x) ? x : []);
+    return { sort: ['name', 'own'].includes(l.sort) ? l.sort : 'auto', rest: ids(l.rest),
+      groups: ids(l.groups).filter((g) => g && g.id).map((g) => ({ id: String(g.id), name: String(g.name || ''), servers: ids(g.servers) })) };
+  }
+  // Gruppen mit ihren Servern; leere Gruppen nur mit { all: true }. head = Überschrift zeigen.
+  serverGroups({ all = false, layout = this.layout } = {}) {
+    const left = new Map(this.sortByState([...this.servers.values()]).map((s) => [s.id, s]));
+    const take = (ids) => ids.map((id) => { const s = left.get(id); left.delete(id); return s; }).filter(Boolean);
+    const sort = (list) => (layout.sort === 'own' ? list : layout.sort === 'name' ? list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) : this.sortByState(list));
+    const out = layout.groups.map((g) => ({ id: g.id, name: g.name, servers: sort(take(g.servers)) }));
+    // Rest: eigene Reihenfolge, neue Server hinten
+    const rest = take(layout.rest);
+    out.push({ id: '', name: '', servers: sort([...rest, ...left.values()]) });
+    const shown = all ? out : out.filter((g) => g.servers.length);
+    const heads = shown.some((g) => g.id);
+    const closed = this.closedGroups();
+    return shown.map((g) => ({ ...g, head: heads, closed: heads && closed.has(g.id) }));
+  }
+  // Zugeklappt merkt sich der Browser (am Handy darf es anders sein als am PC)
+  closedGroups() { try { return new Set(JSON.parse(localStorage.getItem('cd-groups-closed') || '[]')); } catch { return new Set(); } }
+  toggleGroup(id) {
+    const c = this.closedGroups();
+    c.has(id) ? c.delete(id) : c.add(id);
+    try { localStorage.setItem('cd-groups-closed', JSON.stringify([...c])); } catch {}
+    this.emit('layout');
+  }
+  sortedServers() { return this.serverGroups().flatMap((g) => g.servers); }
+  sortByState(list) {
     const order = { online: 0, starting: 1, stopping: 2, installing: 3, crashed: 4, sleeping: 5, offline: 6 };
-    return [...this.servers.values()].sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9) || a.name.localeCompare(b.name));
+    return list.sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9) || a.name.localeCompare(b.name));
   }
 }
 export const S = new Store();

@@ -1,13 +1,25 @@
 import { setLang, tParts, t } from './i18n.js';
 
+// Endgültig nicht ladbar (1.9.0): Puzzle-Symbol statt kaputtem Bild, in Mod-Beschreibungen ein Link zum Original
+function imgGaveUp(img) {
+  if (img.closest('.addon-icon')) return img.replaceWith(ic('puzzle'));
+  if (!img.closest('.markdown')) return;
+  let u = null;
+  try { u = new URL(img.src).searchParams.get('u'); } catch {}
+  if (!u || !/^https:\/\//.test(u)) return;
+  const text = document.createTextNode(img.alt || t('Bild'));
+  img.replaceWith(img.closest('a') ? text : h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, text));
+}
+addEventListener('load', (e) => { if (e.target instanceof HTMLImageElement) e.target.classList.remove('img-wait'); }, true);
 // Bilder über /api/img (Add-on-Icons, Köpfe): bei Fehler bis zu dreimal neu versuchen (1.7.0) – sonst blieben Icons leer,
 // wenn Modrinth kurz hakte oder viele Bilder auf einmal angefragt wurden
 addEventListener('error', (e) => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement) || !img.src.includes('/api/img?')) return;
   const n = Number(img.dataset.retry || 0);
-  if (n >= 3) return;
+  if (n >= 3) return imgGaveUp(img);
   e.stopImmediatePropagation();
+  if (img.closest('.addon-icon')) img.classList.add('img-wait'); // solange kein kaputtes Bild zeigen (1.9.0)
   img.dataset.retry = n + 1;
   const vis = img.style.visibility, disp = img.style.display;
   setTimeout(() => { if (!img.isConnected) return; img.style.visibility = vis; img.style.display = disp; img.src = img.src.replace(/&r=\d+$/, '') + '&r=' + (n + 1); }, [2000, 6000, 15000][n]);
@@ -17,6 +29,7 @@ import { S, wireLive } from './state.js';
 import { h, ic, $, mount, clear, menu, toast, toastError, ago, esc, statusBadge, avatar, debounce, extImg } from './ui.js';
 import { icon } from './icons.js';
 import { logoMark } from './brand.js';
+import { groupHead, openOrder } from './views/order.js';
 
 // ---------- Darstellung ----------
 // Akzentfarben wie in CraftDock Cloud (Standard: Leuchtfeuer). on = Schriftfarbe auf der Akzentfläche (1.6.0)
@@ -113,7 +126,7 @@ function buildShell() {
     h('div.brand', {}, logoMark(30, { cls: 'brand-logo' }), h('div.grow', {}, h('div.brand-name.ellipsis', { id: 'panel-name' }, S.status.panelName || 'CraftDock'), h('div.brand-sub', {}, 'Minecraft Panel'))),
     h('button.search-btn', { onclick: openSpotlight }, ic('search'), 'Suchen', h('kbd', {}, navigator.platform.includes('Mac') ? '⌘K' : 'Strg K')),
     h('a.nav-item', { href: '#/', dataset: { path: '/' } }, h('span.nav-icon', {}, ic('home')), 'Übersicht'),
-    h('div.nav-section.row', {}, h('span.grow', {}, 'Server'), S.has('servers.create') ? h('button.icon-btn', { title: 'Neuer Server', style: { width: '22px', height: '22px' }, onclick: () => openCreate() }, ic('plus')) : null),
+    h('div.nav-section.row', {}, h('span.grow', {}, 'Server'), h('button.icon-btn', { title: 'Server ordnen', style: { width: '22px', height: '22px' }, onclick: openOrder }, ic('list')), S.has('servers.create') ? h('button.icon-btn', { title: 'Neuer Server', style: { width: '22px', height: '22px' }, onclick: () => openCreate() }, ic('plus')) : null),
     nav,
     h('div.nav-section', {}, 'Verwaltung'),
     S.has('users.manage') ? h('a.nav-item', { href: '#/users', dataset: { path: '/users' } }, h('span.nav-icon', {}, ic('users')), 'Benutzer') : null,
@@ -133,6 +146,7 @@ function buildShell() {
   shell = { app, nav, content, tbLeft, tbRight, bell, connBanner };
   renderNav();
   S.on('servers', renderNav);
+  S.on('layout', renderNav);
   // Eigene Rechte geändert: Seitenleiste + aktuelle Seite neu aufbauen (fehlt ein Recht, zeigt die Seite das sofort)
   S.on('me', () => { renderNav(); current.key = Symbol('me'); current.update = null; route({ keep: true }); });
   S.on('server', renderNav);
@@ -160,13 +174,18 @@ async function checkBuild() {
 const STATE_COLOR = { online: 'var(--green)', starting: 'var(--orange)', stopping: 'var(--orange)', installing: 'var(--orange)', crashed: 'var(--red)', sleeping: 'var(--teal)', offline: 'var(--text-3)' };
 const renderNav = debounce(() => {
   if (!shell) return;
-  const list = S.sortedServers();
-  mount(shell.nav, list.length ? list.map((s) => h('a.nav-item', { href: `#/server/${s.id}`, dataset: { path: `/server/${s.id}` }, title: s.name },
+  const item = (s) => h('a.nav-item', { href: `#/server/${s.id}`, dataset: { path: `/server/${s.id}` }, title: s.name },
     h('span.nav-server-dot', { style: { background: STATE_COLOR[s.state] || 'var(--text-3)' } }),
     h('span.ellipsis.grow', {}, s.name),
     s.state === 'online' && s.stats && s.stats.players ? h('span.badge', {}, s.stats.players) : null,
     s.updateAvailable ? h('span.badge.accent', { title: 'Update verfügbar' }, ic('arrowUp')) : null,
-  )) : h('div.small.faint', { style: { padding: '4px 12px' } }, 'Noch keine Server'));
+  );
+  // Gruppen (1.9.0); ohne eigene Gruppen steht hier wie bisher nur die Liste
+  const groups = S.serverGroups();
+  mount(shell.nav, groups.length ? groups.map((g) => [
+    g.head ? groupHead(g, 'nav-group') : null,
+    g.closed ? null : g.servers.map(item),
+  ]) : h('div.small.faint', { style: { padding: '4px 12px' } }, 'Noch keine Server'));
   highlightNav(currentPath());
 }, 60);
 

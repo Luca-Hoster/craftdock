@@ -338,9 +338,12 @@ export function playerHead(name, cls = '') {
 }
 // Bilder fremder Dienste (Minecraft-Köpfe, Modrinth) immer über das Panel laden (/api/img) – kein Fremdabruf im Browser.
 // Alles andere wird verworfen – nur eingebettete Rasterbilder (data:) bleiben erlaubt.
+// Imgur, GitHub, GitLab, CurseForge … seit 1.9.0 (Bilder in Mod-Beschreibungen); SVG liefert das Panel nicht aus -> gleich das Ersatz-Symbol zeigen.
+// Muss zu HOSTS in src/web/imgproxy.js passen.
+const IMG_HOSTS = /^https:\/\/(mc-heads\.net|cdn\.modrinth\.com|i\.imgur\.com|github\.com|(raw|user-images)\.githubusercontent\.com|gitlab\.com|cdn\.jsdelivr\.net|media\.forgecdn\.net|i\.postimg\.cc|i\.ibb\.co|[a-z0-9-]+\.github\.io)\//;
 export function extImg(u) {
   if (typeof u !== 'string') return null;
-  if (/^https:\/\/(mc-heads\.net|cdn\.modrinth\.com)\//.test(u)) return '/api/img?u=' + encodeURIComponent(u);
+  if (IMG_HOSTS.test(u) && !/\.svg([?#]|$)/i.test(u)) return '/api/img?u=' + encodeURIComponent(u);
   if (/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(u)) return u;
   return null;
 }
