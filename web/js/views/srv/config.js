@@ -6,7 +6,7 @@ import { go } from '../../app.js';
 export default async function configTab(ctx) {
   const { sid } = ctx;
   const srv = ctx.server();
-  const el = h('div.col.gap-16');
+  const el = h('div.col.gap-16', { style: { overflowAnchor: 'none' } }); // Ausgleich macht showBar() – einheitlich in allen Browsern
   if (srv.loader && srv.loader.proxy) {
     el.append(empty('sliders', 'Proxy-Konfiguration', 'Proxies (Velocity, BungeeCord, Waterfall) haben keine server.properties. Bearbeite velocity.toml bzw. config.yml direkt im Dateimanager.', h('button.btn.primary.mt-8', { onclick: () => go(`/server/${sid}/files/${srv.type === 'velocity' ? 'velocity.toml' : 'config.yml'}`) }, ic('edit'), 'Konfiguration öffnen')));
     return { el };
@@ -16,15 +16,23 @@ export default async function configTab(ctx) {
   const values = { ...data.values };
   const changes = {};
   const saveBar = h('div.banner.hidden', { style: { position: 'sticky', top: '0', zIndex: 5, boxShadow: 'var(--shadow)', background: 'var(--elevated)', backdropFilter: 'blur(20px)' } });
+  // Leiste ein-/ausblenden, ohne dass die Einstellungen darunter wegrutschen (1.8.1)
+  const showBar = (on) => {
+    if (saveBar.classList.contains('hidden') === !on) return;
+    const before = form.getBoundingClientRect().top;
+    saveBar.classList.toggle('hidden', !on);
+    const sc = el.closest('.content');
+    if (sc) sc.scrollTop += form.getBoundingClientRect().top - before;
+  };
   const set = (k, v) => {
     v = String(v);
     if (v === String(data.values[k] ?? '')) delete changes[k]; else changes[k] = v;
     values[k] = v;
     const n = Object.keys(changes).length;
-    saveBar.classList.toggle('hidden', !n);
     mount(saveBar, ic('info'), h('div.grow', {}, h('div.b-title', {}, `${n} ungespeicherte Änderung${n > 1 ? 'en' : ''}`), h('div.b-text', {}, srv.state === 'online' ? 'Wird nach dem Speichern beim nächsten Neustart aktiv.' : 'Wird beim nächsten Start aktiv.')),
-      h('button.btn.sm', { onclick: () => { Object.keys(changes).forEach((k) => delete changes[k]); ctx.refresh && render(); saveBar.classList.add('hidden'); Object.assign(values, data.values); render(); } }, 'Verwerfen'),
+      h('button.btn.sm', { onclick: () => { Object.keys(changes).forEach((k) => delete changes[k]); Object.assign(values, data.values); render(); showBar(false); } }, 'Verwerfen'),
       h('button.btn.sm.primary', { onclick: (e) => save(e.currentTarget) }, 'Speichern'));
+    showBar(n > 0);
     if (k === 'motd') renderMotd();
   };
   async function save(btn) {
@@ -33,7 +41,7 @@ export default async function configTab(ctx) {
         const r = await api.put(`/servers/${sid}/properties`, { changes });
         data.values = { ...data.values, ...changes };
         Object.keys(changes).forEach((k) => delete changes[k]);
-        saveBar.classList.add('hidden');
+        showBar(false);
         toast('Gespeichert', r.restartRequired ? 'Neustart nötig, damit die Änderungen aktiv werden' : 'Wird beim nächsten Start übernommen', 'success');
         if (r.restartRequired) ctx.server().needsRestart = 'server.properties wurde geändert.';
       } catch (e) { toastError(e); }
@@ -118,7 +126,7 @@ export default async function configTab(ctx) {
       h('button.btn.sm.plain', { title: 'Herunterladen', onclick: () => { location.href = `/api/servers/${sid}/files/download?path=${encodeURIComponent(x.name)}`; } }, ic('download')),
       !x.main && !/_(nether|the_end)$/.test(x.name) ? h('button.btn.sm', { onclick: async () => { await api.post(`/servers/${sid}/worlds/activate`, { name: x.name }).catch(toastError); toast('Aktive Welt geändert', 'Wird beim nächsten Start geladen', 'success'); loadWorlds(); } }, 'Aktivieren') : null))
       : h('div.small.muted', {}, 'Noch keine Welt – wird beim ersten Start erzeugt.'),
-      canW ? h('div.row.mt-12', {}, h('button.btn.sm.tinted.red', { onclick: resetWorld }, ic('refresh'), 'Welt neu generieren …'), h('button.btn.sm', { onclick: () => go(`/server/${sid}/files`) }, ic('upload'), 'Welt hochladen (als ZIP)')) : null,
+      canW ? h('div.row.wrap.mt-12', {}, h('button.btn.sm.tinted.red', { onclick: resetWorld }, ic('refresh'), 'Welt neu generieren …'), h('button.btn.sm', { onclick: () => go(`/server/${sid}/files`) }, ic('upload'), 'Welt hochladen (als ZIP)')) : null,
       h('div.tiny.faint.mt-8', {}, `Seed: ${w.seed || 'zufällig'}`));
   }
   async function resetWorld() {

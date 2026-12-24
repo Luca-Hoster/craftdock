@@ -48,7 +48,7 @@ export default async function settingsView(ctx) {
   }
   await show(current);
   return {
-    update: (params) => { const id = sections.find((s) => s.id === params[0]) ? params[0] : 'account'; if (id !== current) show(id); return true; },
+    update: (params) => { const id = sections.find((s) => s.id === params[0]) ? params[0] : 'account'; if (id !== current) { const sc = ctx.content.closest('.content'); if (sc) sc.scrollTop = 0; show(id); } return true; },
     cleanup: () => cleanup && cleanup(),
   };
 }

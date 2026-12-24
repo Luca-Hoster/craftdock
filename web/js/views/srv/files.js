@@ -68,8 +68,11 @@ export default async function filesTab(ctx) {
     closeEditor(true);
     await list();
   }
+  let listed = null;
   async function list() {
-    mount(tableBody, h('tr', {}, h('td', { colSpan: 5 }, h('div.row', { style: { padding: '20px', justifyContent: 'center' } }, spinner(), 'Lade …'))));
+    // Gleicher Ordner (nach Löschen, Umbenennen …): Liste stehen lassen, damit die Ansicht nicht nach oben springt (1.8.1)
+    if (listed !== path) mount(tableBody, h('tr', {}, h('td', { colSpan: 5 }, h('div.row', { style: { padding: '20px', justifyContent: 'center' } }, spinner(), 'Lade …'))));
+    listed = path;
     try {
       const r = await api.get(`/servers/${sid}/files?path=${encodeURIComponent(path)}`);
       entries = r.entries;

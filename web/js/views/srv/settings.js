@@ -14,6 +14,7 @@ export default async function settingsTab(ctx) {
   const javaAvail = await api.get('/panel/java/available').catch(() => null);
   const hostRam = sys ? Math.floor(sys.info.memTotal / 1048576) : 16384;
   const s = () => ctx.server();
+  let jumpTo = ['danger', 'network'].includes(ctx.rest) ? ctx.rest : null;
   const patch = async (body, msg = 'Gespeichert', restartHint = true) => {
     try { const r = await api.patch(`/servers/${sid}`, body); Object.assign(s(), r); S.emit('server', sid); toast(msg, restartHint && s().state === 'online' ? 'Wird beim nächsten Neustart aktiv' : '', 'success', 2200); return r; } catch (e) { toastError(e); }
   };
@@ -166,7 +167,12 @@ export default async function settingsTab(ctx) {
         setting('Software neu installieren', 'Lädt die Server-Software erneut herunter. Welten und Add-ons bleiben erhalten.', h('button.btn.sm', { onclick: reinstall }, ic('refresh'), 'Neu installieren')),
         (v.perms || []).includes('delete') ? setting('Server löschen', 'Der Server wandert in den Papierkorb und kann 14 Tage lang wiederhergestellt werden. Backups bleiben erhalten.', h('button.btn.sm.red', { onclick: del }, ic('trash'), 'Löschen …')) : null));
     // Direkt zu einem Abschnitt springen (z. B. aus der Konfiguration: …/settings/network → Port-Feld)
-    if (['danger', 'network'].includes(ctx.rest)) setTimeout(() => { document.getElementById(ctx.rest)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (ctx.rest === 'network') port.focus({ preventScroll: true }); }, 150);
+    // Nur beim Öffnen – nicht bei jedem Neuzeichnen, sonst springt die Seite nach jeder Änderung dorthin zurück (1.8.1)
+    if (jumpTo) {
+      const to = jumpTo;
+      jumpTo = null;
+      setTimeout(() => { document.getElementById(to)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (to === 'network') port.focus({ preventScroll: true }); }, 150);
+    }
   }
 
   async function changeSoftware(body, btn) {

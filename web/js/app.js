@@ -61,7 +61,8 @@ let shell = null;
 export function go(path) { if (location.hash !== '#' + path) location.hash = path; else route(); }
 export const currentPath = () => decodeURIComponent(location.hash.replace(/^#/, '') || '/');
 
-async function route() {
+// keep = gleiche Seite nur neu aufbauen (eigene Rechte geändert): Scroll-Position danach wiederherstellen (1.8.1)
+async function route({ keep = false } = {}) {
   const path = currentPath();
   if (path.startsWith('/invite/')) return (await import('./views/auth.js')).invite(root(), path.slice(8));
   if (!S.me) return;
@@ -85,16 +86,18 @@ async function route() {
       setActions: (right) => mount(shell.tbRight, right || ''),
     };
     mount(shell.tbLeft); mount(shell.tbRight);
+    const top = keep ? shell.content.scrollTop : 0;
     clear(shell.content).append(content);
     shell.content.scrollTop = 0;
     let res;
     try { res = await mod.default(ctx); } catch (e) { console.error(e); mount(content, h('div.page', {}, h('div.banner.red', {}, ic('error'), h('div.grow', {}, h('div.b-title', {}, 'Diese Ansicht konnte nicht geladen werden'), h('div.b-text', {}, e.message)), h('button.btn.sm', { onclick: () => location.reload() }, ic('refresh'), 'Seite neu laden')))); }
+    if (top && currentPath() === path) shell.content.scrollTop = top;
     current = { mod, cleanup: res && res.cleanup, update: res && res.update, key: mod.key ? mod.key(params) : null };
     return;
   }
   go('/');
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => route());
 
 // ---------- Oberfläche ----------
 const root = () => $('#root');
@@ -131,7 +134,7 @@ function buildShell() {
   renderNav();
   S.on('servers', renderNav);
   // Eigene Rechte geändert: Seitenleiste + aktuelle Seite neu aufbauen (fehlt ein Recht, zeigt die Seite das sofort)
-  S.on('me', () => { renderNav(); current.key = Symbol('me'); current.update = null; route(); });
+  S.on('me', () => { renderNav(); current.key = Symbol('me'); current.update = null; route({ keep: true }); });
   S.on('server', renderNav);
   S.on('notifications', () => { const d = bell.querySelector('.dot'); if (S.unread && !d) bell.append(h('span.dot')); if (!S.unread && d) d.remove(); });
   S.emit('notifications');

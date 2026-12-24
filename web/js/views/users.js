@@ -15,20 +15,30 @@ function permEditor(P, init) {
     for (const [k, p] of Object.entries(P.presets)) if (p.server.length === list.length && p.server.every((x) => list.includes(x))) return k;
     return 'custom';
   };
+  // Aktualisiert sich selbst, ohne den Editor neu aufzubauen (1.8.1): vorher sprang die Ansicht bei jedem Häkchen,
+  // und die Liste klappte zu, sobald die Auswahl zufällig einer Vorlage entsprach.
   function serverRow(label, list, onChange, sub) {
-    const cur = presetOf(list);
-    const details = h('div.row.wrap.hidden', { style: { gap: '6px 14px', padding: '6px 0 4px' } }, Object.entries(P.server).map(([k, l]) => checkbox(l, (list || []).includes(k), (on) => {
-      let n = new Set(list || []);
-      on ? n.add(k) : n.delete(k);
-      if (n.size && !n.has('view')) n.add('view');
-      onChange([...n]); render();
-    })));
-    const sel = select([{ value: 'none', label: 'Kein Zugriff' }, ...Object.entries(P.presets).map(([k, p]) => ({ value: k, label: p.label })), { value: 'custom', label: 'Benutzerdefiniert …' }], cur, (v) => {
-      if (v === 'custom') { details.classList.remove('hidden'); return; }
-      onChange(v === 'none' ? [] : [...P.presets[v].server]); render();
+    let cur = new Set(list || []);
+    const boxes = {};
+    const sync = () => {
+      for (const [k, b] of Object.entries(boxes)) b.input.checked = cur.has(k);
+      onChange([...cur]);
+    };
+    for (const [k, l] of Object.entries(P.server)) boxes[k] = checkbox(l, cur.has(k), (on) => {
+      on ? cur.add(k) : cur.delete(k);
+      if (cur.size && !cur.has('view')) cur.add('view');
+      sync();
+      sel.value = presetOf([...cur]);
+    });
+    const details = h('div.row.wrap', { style: { gap: '6px 14px', padding: '6px 0 4px' } }, Object.values(boxes));
+    const sel = select([{ value: 'none', label: 'Kein Zugriff' }, ...Object.entries(P.presets).map(([k, p]) => ({ value: k, label: p.label })), { value: 'custom', label: 'Benutzerdefiniert …' }], presetOf(list), (v) => {
+      details.classList.toggle('hidden', v !== 'custom');
+      if (v === 'custom') return;
+      cur = new Set(v === 'none' ? [] : P.presets[v].server);
+      sync();
     });
     sel.style.width = '200px';
-    if (cur === 'custom') details.classList.remove('hidden');
+    details.classList.toggle('hidden', sel.value !== 'custom');
     return h('div.setting.stack', {}, h('div.row', {}, h('div.s-text', {}, h('div.s-title', {}, label), sub ? h('div.s-desc', {}, sub) : null), sel), details);
   }
   function render() {

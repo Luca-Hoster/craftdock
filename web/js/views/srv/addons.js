@@ -149,8 +149,11 @@ export default async function addonsTab(ctx) {
 
   // ---------- Installiert ----------
   async function installed() {
-    mount(body, h('div.row', { style: { padding: '30px', justifyContent: 'center' } }, spinner(), 'Lade installierte Add-ons …'));
+    // Neu laden (Umschalten, Aktualisieren, Entfernen): Liste stehen lassen, damit Scroll-Position und Filter bleiben (1.8.1)
+    const old = body.querySelector('.addon-filter input');
+    if (!old) mount(body, h('div.row', { style: { padding: '30px', justifyContent: 'center' } }, spinner(), 'Lade installierte Add-ons …'));
     const [list, updates, cstate] = await Promise.all([api.get(`/servers/${sid}/addons`).catch(() => []), api.get(`/servers/${sid}/addons/updates`).catch(() => ({})), isModServer ? api.get(`/servers/${sid}/addons/client-state`).catch(() => ({ disabled: [] })) : { disabled: [] }]);
+    if (view !== 'installed') return; // inzwischen anderer Bereich gewählt
     const cDisabled = cstate.disabled || [];
     const nUpd = Object.keys(updates).length;
     const filter = h('input.input', { type: 'search', placeholder: 'Filtern …', autocomplete: 'off' });
@@ -176,6 +179,8 @@ export default async function addonsTab(ctx) {
       }) : empty('puzzle', list.length ? 'Keine Treffer' : `Noch keine ${kindName}`, list.length ? '' : 'Unter „Empfohlen" oder „Entdecken" findest du tausende Erweiterungen – passend zu deiner Version.', !list.length ? h('button.btn.primary.mt-8', { onclick: () => { view = 'featured'; seg.set('featured'); render(); } }, ic('star'), 'Empfehlungen ansehen') : null));
     };
     filter.addEventListener('input', draw);
+    const hadFocus = old && document.activeElement === old;
+    if (old) filter.value = old.value;
     mount(body, h('div.col.gap-12', {},
       stickyBar(h('div.row.wrap', {}, h('div.input-wrap.addon-filter', {}, ic('search'), filter), h('span.small.muted', {}, `${list.length} installiert · ${list.filter((a) => !a.enabled).length} deaktiviert`), h('span.spacer'),
         nUpd && can ? h('button.btn.sm.primary', { onclick: (e) => busy(e.currentTarget, async () => { for (const [pid, u] of Object.entries(updates)) { try { await api.post(`/servers/${sid}/addons/update`, { projectId: pid, versionId: u.versionId }); } catch (err) { toastError(err, 'Update fehlgeschlagen'); } } toast('Updates installiert', `${nUpd} Add-ons`, 'success'); needRestart(); installed(); }) }, ic('arrowUp'), `Alle ${nUpd} aktualisieren`) : h('span.small.muted', {}, '✓ Alles aktuell'),
@@ -184,6 +189,7 @@ export default async function addonsTab(ctx) {
       cDisabled.length ? h('div.banner', {}, ic('info'), h('div.grow', {}, h('div.b-title', {}, `${cDisabled.length} Client-Mod(s) von CraftDock deaktiviert`), h('div.b-text', {}, cDisabled.map((f) => f.title).join(', '))), can ? h('button.btn.sm', { onclick: () => restoreClientMods(cDisabled.length) }, ic('history'), 'Alle wiederherstellen') : null) : null,
       h('div.card.pad-0', {}, listEl)));
     draw();
+    if (hadFocus) filter.focus({ preventScroll: true });
   }
 
   // ---------- Empfohlen ----------
