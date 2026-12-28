@@ -49,6 +49,13 @@ function has(u, perm, serverId) {
   const list = (u.servers && u.servers[serverId]) || u.allServers || [];
   return list.includes(perm);
 }
+// Hat „a“ mindestens alle Rechte von „b“? (1.10.0) – sonst käme man über das fremde Konto an mehr Rechte
+function covers(a, b) {
+  if (isAdmin(a)) return true;
+  if (isAdmin(b)) return false;
+  return (b.perms || []).every((p) => has(a, p)) && (b.allServers || []).every((p) => (a.allServers || []).includes(p))
+    && db.data.servers.every((s) => serverPerms(b, s.id).every((p) => has(a, p, s.id)));
+}
 function serverPerms(u, serverId) {
   if (isAdmin(u)) return ALL_SERVER;
   const s = db.data.servers.find((x) => x.id === serverId);
@@ -187,7 +194,7 @@ function audit(user, action, detail = {}, serverId = null) {
 
 module.exports = { burnPasswordCheck,
   GLOBAL_PERMS, SERVER_PERMS, ALL_SERVER, ROLE_PRESETS, COOKIE,
-  isAdmin, has, serverPerms, visibleServers,
+  isAdmin, has, covers, serverPerms, visibleServers,
   hashPassword, verifyPassword, checkPasswordStrength, checkUsername,
   newTotpSecret, verifyTotp,
   createSession, sessionFromToken, destroySession, authFromReq, parseCookies,

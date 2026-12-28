@@ -139,6 +139,8 @@ async function substitute(major) {
 }
 
 async function ensureExact(major, onLog = () => {}) {
+  major = require('../core/util').cleanJavaMajor(major); // wird zum Ordnernamen
+  if (!major) throw new Error('Ungültige Java-Version');
   const dir = path.join(P.java, String(major));
   const existing = await findJavaIn(dir);
   if (existing) return existing;

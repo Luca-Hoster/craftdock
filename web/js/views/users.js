@@ -1,8 +1,11 @@
 import { api } from '../api.js';
 import { S } from '../state.js';
-import { h, ic, mount, avatar, ago, dateTime, toastError, toast, sheet, busy, confirm, askPassword, menu, empty, copyField, select, checkbox, toggle, segmented } from '../ui.js';
+import { h, ic, mount, avatar, ago, dateTime, toastError, toast, sheet, busy, confirm, askPassword, menu, copyField, select, checkbox, toggle, segmented } from '../ui.js';
 import { go } from '../app.js';
-import { tParts } from '../i18n.js';
+import { t, tParts } from '../i18n.js';
+import { userActivity } from './useractivity.js';
+
+const raw = (s) => document.createTextNode(String(s)); // eigene Namen nie übersetzen
 
 const ROLE = { owner: ['Besitzer', 'yellow'], admin: ['Administrator', 'accent'], member: ['Mitglied', ''] };
 
@@ -49,7 +52,7 @@ function permEditor(P, init) {
         h('div', {}, h('div.group-title', {}, 'Panel-Rechte'), h('div.settings-group', {}, Object.entries(P.global).map(([k, l]) => h('div.setting', {}, h('div.s-text', {}, h('div.s-title', {}, l)), h('div.s-ctrl', {}, toggle(st.perms.has(k), (on) => (on ? st.perms.add(k) : st.perms.delete(k)))))))),
         h('div', {}, h('div.group-title', {}, 'Server-Zugriff'), h('div.settings-group', {},
           serverRow('Alle Server', st.allServers, (l) => (st.allServers = l.length ? l : null), 'Gilt auch für zukünftige Server'),
-          [...S.servers.values()].map((s) => serverRow(s.name, st.servers[s.id], (l) => { if (l.length) st.servers[s.id] = l; else delete st.servers[s.id]; }, `${s.loader ? s.loader.name : s.type} ${s.mcVersion || ''}`)))),
+          [...S.servers.values()].map((s) => serverRow(raw(s.name), st.servers[s.id], (l) => { if (l.length) st.servers[s.id] = l; else delete st.servers[s.id]; }, `${s.loader ? s.loader.name : s.type} ${s.mcVersion || ''}`)))),
       ]);
   }
   render();
@@ -62,34 +65,42 @@ export default async function usersView(ctx) {
   const page = h('div.page');
   const usersEl = h('div.list');
   const invitesEl = h('div.list');
+  const actEl = h('div');
+  let gone = false;
+  let act = null; // Aktivität (1.10.0) – nur mit dem Recht, das Protokoll zu sehen
+  // Reihenfolge (Wunsch von Luca, 1.10.0): Einladungen, Benutzer & Rechte, Aktivität ganz unten
   page.append(
-    h('div.page-head', {}, h('div.title', {}, h('h1', {}, 'Benutzer & Rechte'), h('p', {}, 'Lade Freunde oder dein Team per Link ein und lege genau fest, was sie sehen und tun dürfen.'))),
+    h('div.page-head', {}, h('div.title', {}, h('h1', {}, 'Einladungen'), h('p', {}, 'Lade Freunde oder dein Team per Link ein und lege genau fest, was sie sehen und tun dürfen.')), h('button.btn', { onclick: () => createInvite() }, ic('plus'), 'Neue Einladung')),
+    h('div.card.pad-0', {}, invitesEl),
+    h('h2.mt-24', { style: { marginBottom: '10px' } }, 'Benutzer & Rechte'),
     h('div.card.pad-0', {}, usersEl),
-    h('div.row.mt-24', { style: { marginBottom: '10px' } }, h('h2.grow', {}, 'Einladungen'), h('button.btn', { onclick: () => createInvite() }, ic('plus'), 'Neue Einladung')),
-    h('div.card.pad-0', {}, invitesEl));
+    actEl);
   ctx.content.append(page);
 
   async function load() {
     const [users, invites] = await Promise.all([api.get('/panel/users'), api.get('/panel/invites')]);
+    if (act) act.refresh(users).catch(() => {});
+    else if (S.has('audit.view')) userActivity(users).then((a) => { if (gone) return a.destroy(); act = a; mount(actEl, a.el); }).catch(() => {});
     mount(usersEl, users.map((u) => {
       const [rl, rc] = ROLE[u.role];
-      const nServers = u.allServers ? 'alle Server' : `${Object.keys(u.servers || {}).length} Server`;
-      return h('div.list-item', { style: { opacity: u.disabled ? 0.5 : 1 } }, avatar(u, 'lg'),
-        h('div.grow', {}, h('div.li-title.row', {}, u.displayName, h('span.muted.small', {}, '@' + u.username), h('span.badge' + (rc ? '.' + rc : ''), {}, rl), u.totp ? h('span.badge.green', {}, ic('shield'), '2FA') : null, u.disabled ? h('span.badge.red', {}, 'Gesperrt') : null, u.id === S.me.id ? h('span.badge', {}, 'Du') : null),
-          h('div.li-sub', {}, `${u.role === 'member' ? nServers + ' · ' : ''}zuletzt aktiv ${ago(u.lastLogin)} · ${u.sessions} Sitzung(en) · seit ${dateTime(u.createdAt)}`)),
-        u.role !== 'owner' ? h('button.btn.sm', { onclick: () => editUser(u) }, 'Rechte') : null, // Besitzer hat immer alle Rechte
+      const nServers = t(u.allServers ? 'alle Server' : `${Object.keys(u.servers || {}).length} Server`);
+      return h('div.list-item.user-row', { style: { opacity: u.disabled ? 0.5 : 1 } }, avatar(u, 'lg'),
+        h('div.grow', {}, h('div.li-title.row', {}, raw(u.displayName), h('span.muted.small', {}, '@' + u.username), h('span.badge' + (rc ? '.' + rc : ''), {}, rl), u.totp ? h('span.badge.green', {}, ic('shield'), '2FA') : null, u.disabled ? h('span.badge.red', {}, 'Gesperrt') : null, u.id === S.me.id ? h('span.badge', {}, 'Du') : null),
+          h('div.li-sub', {}, raw((u.role === 'member' ? nServers + ' · ' : '') + t(`zuletzt aktiv ${ago(u.lastActive)} · ${u.sessions} Sitzung(en) · seit ${dateTime(u.createdAt)}`)))),
+        u.role !== 'owner' ? h('button.btn.sm.hide-mobile', { onclick: () => editUser(u) }, 'Rechte') : null, // Besitzer hat immer alle Rechte
         h('button.icon-btn', { onclick: (e) => userMenu(e.currentTarget, u) }, ic('more')));
     }));
     mount(invitesEl, invites.length ? invites.slice().reverse().map((i) => h('div.list-item', { style: { opacity: i.expired ? 0.5 : 1 } },
       h('div.card-title-icon', { style: { background: i.expired ? 'var(--gray)' : 'var(--accent)' } }, ic('mail')),
-      h('div.grow', {}, h('div.li-title.row', {}, i.note || 'Einladung', h('span.badge' + (i.role === 'admin' ? '.accent' : ''), {}, i.role === 'admin' ? 'Administrator' : 'Mitglied'), i.expired ? h('span.badge', {}, 'Abgelaufen') : h('span.badge.green', {}, 'Aktiv')),
+      h('div.grow', {}, h('div.li-title.row', {}, i.note ? raw(i.note) : 'Einladung', h('span.badge' + (i.role === 'admin' ? '.accent' : ''), {}, i.role === 'admin' ? 'Administrator' : 'Mitglied'), i.expired ? h('span.badge', {}, 'Abgelaufen') : h('span.badge.green', {}, 'Aktiv')),
         h('div.li-sub', {}, tParts(`${i.uses}/${i.maxUses || '∞'} verwendet · ${i.expires ? (i.expires > Date.now() ? 'läuft ab ' + ago(i.expires) : 'abgelaufen') : 'kein Ablauf'} · erstellt ${ago(i.created)}`))),
-      h('button.btn.sm.plain', { onclick: async () => { await api.del('/panel/invites/' + i.id).catch(toastError); load(); } }, ic('trash')))) : empty('mail', 'Keine Einladungen', 'Erstelle einen Link und schicke ihn per Discord, WhatsApp & Co.'));
+      h('button.btn.sm.plain', { onclick: async () => { await api.del('/panel/invites/' + i.id).catch(toastError); load(); } }, ic('trash')))) : h('div.list-item', {}, h('div.li-icon', {}, ic('mail')), h('div.grow', {}, h('div.li-title', {}, 'Keine Einladungen'), h('div.li-sub', {}, 'Erstelle einen Link und schicke ihn per Discord, WhatsApp & Co.'))));
   }
 
   function userMenu(anchor, u) {
     const self = u.id === S.me.id;
     menu(anchor, [
+      act ? { label: 'Aktivität ansehen', icon: 'activity', onClick: () => act.show(u.username) } : null,
       // Eigenes Konto bzw. Besitzer: dort gibt es nichts zu verwalten – vorher öffnete sich ein leeres Menü
       self ? { label: 'Mein Konto (Passwort, 2FA, Sitzungen)', icon: 'user', onClick: () => go('/settings/account') } : null,
       u.role === 'owner' && !self ? { label: 'Besitzer – Rechte gelten immer vollständig', header: true } : null,
@@ -117,7 +128,7 @@ export default async function usersView(ctx) {
   function editUser(u) {
     const ed = permEditor(P, u);
     sheet({
-      title: `Rechte: ${u.displayName}`, icon: 'shield', size: 'wide', body: ed.el,
+      title: t('Rechte: {0}', u.displayName), icon: 'shield', size: 'wide', body: ed.el,
       foot: (s) => [h('button.btn', { onclick: () => s.close() }, 'Abbrechen'), h('button.btn.primary', { onclick: (e) => busy(e.currentTarget, async () => { try { await api.patch('/panel/users/' + u.id, ed.value()); toast('Rechte gespeichert', u.username, 'success'); s.close(); load(); } catch (err) { toastError(err); } }) }, 'Speichern')],
     });
   }
@@ -143,7 +154,7 @@ export default async function usersView(ctx) {
   }
   await load();
   // Live: neue Konten, angenommene Einladungen, geänderte Rechte erscheinen sofort
-  let t = null;
-  const off = S.on('users', () => { clearTimeout(t); t = setTimeout(() => load().catch(() => {}), 300); });
-  return { cleanup: () => { off(); clearTimeout(t); } };
+  let timer = null;
+  const off = S.on('users', () => { clearTimeout(timer); timer = setTimeout(() => load().catch(() => {}), 300); });
+  return { cleanup: () => { gone = true; off(); clearTimeout(timer); if (act) act.destroy(); } };
 }

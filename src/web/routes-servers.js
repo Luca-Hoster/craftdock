@@ -144,7 +144,7 @@ r.patch('/:sid', json, srv('settings'), A(async (req) => {
       if (!require('../core/util').isBindIp(v)) throw new HttpError(400, 'Ungültige Bind-IP – nur IP-Adresse (z. B. 192.168.1.10), localhost oder Rechnername mit Punkt – leer = alle Netzwerkkarten');
       v = String(v || '').trim();
     }
-    if (k === 'javaMajor') v = v ? Number(v) : null;
+    if (k === 'javaMajor') v = require('../core/util').cleanJavaMajor(v);
     // Programmdatei und Server-Argumente bestimmen, was gestartet wird – nur Admins; Java-Optionen geprüft (1.8.0)
     if ((k === 'javaPath' || k === 'serverArgs') && (v || '') !== (c[k] || '') && !auth.isAdmin(req.user)) throw new HttpError(403, k === 'javaPath' ? 'Einen eigenen Java-Pfad können nur Admins setzen' : 'Server-Argumente können nur Admins ändern');
     if (k === 'jvmArgs') { v = String(v || ''); if (!auth.isAdmin(req.user)) require('../core/util').checkJvmArgs(v); }
@@ -222,7 +222,7 @@ r.post('/:sid/clone', json, requirePerm('servers.create'), srv('files.read'), A(
   const src = req.inst;
   if (src.proc) throw new HttpError(409, 'Bitte den Server vor dem Duplizieren stoppen');
   const c = src.cfg;
-  const cfg = { ...structuredClone(c), id: id(4), name: String((req.body || {}).name || c.name + ' (' + require('../core/i18n').tr('Kopie') + ')').slice(0, 48), createdAt: Date.now(), ownerId: req.user.id, lastPid: null, extraPorts: {}, customPorts: [] }; // Kopie bekommt keine eigenen Ports (wären doppelt)
+  const cfg = { ...structuredClone(c), id: id(4), name: String((req.body || {}).name || c.name + ' (' + require('../core/i18n').tr('Kopie') + ')').slice(0, 48), createdAt: Date.now(), ownerId: req.user.id, lastPid: null, extraPorts: {}, customPorts: [], rconPassword: require('../core/util').token(18) }; // Kopie bekommt keine eigenen Ports (wären doppelt)
   cfg.port = await manager.allocPort(c.port + 1);
   cfg.rconPort = await manager.allocPort(35565, { avoid: [cfg.port] });
   await fsp.cp(src.dir, P.server(cfg.id), { recursive: true });
@@ -271,7 +271,9 @@ r.get('/:sid/events', srv(), (req, res) => {
 const backupChoice = (b) => (b && b.backup === false ? false : b && b.backup === true ? true : undefined);
 r.post('/:sid/software', json, srv('settings'), A(async (req) => {
   const { type, version, build, backup } = req.body || {};
-  if (type && !loaders.byId[type]) throw new HttpError(400, 'Unbekannte Software');
+  if (type && !Object.hasOwn(loaders.byId, String(type))) throw new HttpError(400, 'Unbekannte Software');
+  const { cleanVersion } = require('../core/util');
+  cleanVersion(version); cleanVersion(build, 'Build');
   auth.audit(req.user, 'server.software', { type, version, build }, req.inst.id);
   manager.changeSoftware(req.inst, { type, version, build, backup: backupChoice({ backup }) }, req.user).catch(() => {});
   return { ok: true };
@@ -314,7 +316,7 @@ r.get('/:sid/builds', srv(), A(async (req) => {
 r.post('/:sid/fix', json, srv('settings'), A(async (req) => {
   const i = req.inst, c = i.cfg;
   const { type, major } = req.body || {};
-  if (type === 'java') { c.javaPath = null; c.javaMajor = major === 'auto' ? null : Number(major) || null; }
+  if (type === 'java') { c.javaPath = null; c.javaMajor = major === 'auto' ? null : require('../core/util').cleanJavaMajor(major); }
   else if (type === 'port') { c.port = await manager.allocPort(c.port + 1, { exceptId: c.id }); c.rconPort = await manager.allocPort(35565, { exceptId: c.id, avoid: [c.port] }); }
   else if (type === 'ram') c.memoryMax = Math.round((c.memoryMax * 1.5) / 256) * 256;
   else if (type === 'eula') c.eula = true;
@@ -370,7 +372,10 @@ r.post('/:sid/fix', json, srv('settings'), A(async (req) => {
 const isSecretFile = (inst, abs) => {
   const real = (x) => { try { return fs.realpathSync.native(x); } catch { return path.resolve(x); } };
   const norm = (x) => (process.platform === 'win32' ? x.toLowerCase() : x);
-  return norm(real(abs)) === norm(real(path.join(inst.dir, 'server.properties')));
+  const f = norm(real(abs));
+  if (f === norm(real(path.join(inst.dir, 'server.properties')))) return true;
+  // Auch frühere Versionen der Datei enthalten das Passwort (1.10.0)
+  return /^\.craftdock\/history\/[^/]*server\.properties(\/|$)/i.test(path.relative(norm(real(inst.dir)), f).replace(/\\/g, '/'));
 };
 const maskSecrets = (t) => t.replace(/^(rcon\.password=).*$/m, '$1•••••••• (' + require('../core/i18n').tr('von CraftDock verwaltet') + ')');
 const TEXT_EXT = /\.(txt|properties|json|json5|ya?ml|toml|cfg|conf|ini|log|md|sh|bat|cmd|js|mcmeta|mcfunction|sk|csv|xml|html|css|lang|secret|snbt|env|gitignore|list)$/i;
@@ -443,7 +448,7 @@ r.get('/:sid/files/history', srv('files.read'), A(async (req) => {
   if (req.query.version) {
     const v = path.basename(String(req.query.version));
     const txt = await fsp.readFile(path.join(hist, v), 'utf8');
-    return { content: rel.replace(/^[\\/]+/, '') === 'server.properties' ? maskSecrets(txt) : txt };
+    return { content: isSecretFile(req.inst, path.join(hist, v)) || isSecretFile(req.inst, safeJoin(req.inst.dir, rel)) ? maskSecrets(txt) : txt };
   }
   return vers.sort().reverse().map((v) => ({ id: v, t: Number(v.replace('.bak', '')) }));
 }));
@@ -527,9 +532,9 @@ async function sendZip(req, res, items, zipName) {
     const st = await fsp.stat(it.abs).catch(() => null);
     if (!st) continue;
     if (st.isDirectory()) {
-      archive.directory(it.abs, it.name || false, (entry) => (path.resolve(it.abs, entry.name) === props ? false : entry));
+      archive.directory(it.abs, it.name || false, (entry) => (/server\.properties/i.test(path.resolve(it.abs, entry.name)) && isSecretFile(req.inst, path.resolve(it.abs, entry.name)) ? false : entry));
       if (path.resolve(it.abs) === path.resolve(req.inst.dir) && fs.existsSync(props)) archive.append(maskSecrets(await fsp.readFile(props, 'utf8')), { name: path.posix.join(it.name || '', 'server.properties') });
-    } else if (path.resolve(it.abs) === props) {
+    } else if (isSecretFile(req.inst, it.abs)) {
       archive.append(maskSecrets(await fsp.readFile(it.abs, 'utf8')), { name: it.name });
     } else {
       archive.file(it.abs, { name: it.name });

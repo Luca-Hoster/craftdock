@@ -141,10 +141,11 @@ export default async function serverView(ctx) {
   renderTask(srv.task);
   await showTab(tab, ctx.params[2]);
   const offs = [
+    S.on('stay', () => seg.set(tab)),
     // Sicherheitsnetz: auch wenn die Live-Meldung „fertig" verloren geht, verschwindet die
     // Fortschrittsleiste mit dem nächsten Server-Abgleich
     S.on('server', (id) => { if (id === sid) { renderHead(); renderTask((S.servers.get(sid) || srv).task); } }),
-    S.on('servers', () => { if (!S.servers.get(sid)) go('/'); else { renderHead(); renderTask(S.servers.get(sid).task); } }),
+    S.on('servers', () => { if (!S.servers.get(sid)) go('/', { force: true }); else { renderHead(); renderTask(S.servers.get(sid).task); } }),
     S.on('stats', ({ sid: id }) => id === sid && renderLive()),
     S.on('task', ({ sid: id, task }) => id === sid && renderTask(task)),
   ];

@@ -73,7 +73,7 @@ export default async function settingsTab(ctx) {
     const buildSel = h('div', {}, spinner());
     api.get(`/servers/${sid}/builds`).then((builds) => {
       if (!builds.length || ['vanilla', 'custom', 'spigot'].includes(v.type)) return mount(buildSel, h('span.muted.small', {}, '–'));
-      const sel = select(builds.map((b) => ({ value: b.id, label: `${b.label || b.id}${String(b.id) === String(v.build) ? ' (' + t('installiert') + ')' : ''}${b.recommended ? ' ★' : ''}${b.stable === false ? ' (exp.)' : ''}${b.time ? ' · ' + dateStr(b.time) : ''}` })), v.build, null);
+      const sel = select(builds.map((b) => ({ value: b.id, label: `${b.label || b.id}${String(b.id) === String(v.build) ? ' (' + t('installiert') + ')' : ''}${b.recommended ? ' · ' + t('empfohlen') : ''}${b.stable === false ? ' (exp.)' : ''}${b.time ? ' · ' + dateStr(b.time) : ''}` })), v.build, null);
       sel.style.width = '260px';
       mount(buildSel, h('div.row', {}, sel, h('button.btn.sm', { onclick: async (e) => { if (sel.value === String(v.build)) return; await changeSoftware({ build: sel.value }, e.currentTarget); } }, 'Wechseln')));
     }).catch(() => mount(buildSel, '–'));

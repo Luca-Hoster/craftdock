@@ -16,18 +16,26 @@ const isStableMc = (v) => /^\d+(\.\d+)*$/.test(v);
 
 // ---------- Hilfen ----------
 // Downloads landen zuerst im Jar-Cache -> zweiter Server gleicher Version ist sofort da.
+const loading = new Map(); // Ziel -> laufender Download: gleichzeitige Installationen laden nur einmal (1.10.0)
 async function cached(key, url, fileName, ctx, opts = {}) {
-  const dest = path.join(P.jars, key, fileName);
+  const dest = require('../core/util').safeJoin(P.jars, `${key}/${fileName}`); // nie aus dem Zwischenspeicher heraus (1.10.0)
+  if (!fs.existsSync(dest) && loading.has(dest)) {
+    ctx.log(`Lade ${fileName} herunter …`);
+    await loading.get(dest);
+  }
   if (!fs.existsSync(dest)) {
     ctx.log(`Lade ${fileName} herunter …`);
     let lastPct = -1;
-    await download(url, dest, {
+    const job = download(url, dest, {
       ...opts,
       onProgress: (d, t) => {
         const pct = t ? Math.floor((d / t) * 100) : 0;
         if (pct !== lastPct) { lastPct = pct; ctx.progress && ctx.progress(pct, `${fileName} – ${(d / 1048576).toFixed(1)} MB`); }
       },
     });
+    loading.set(dest, job);
+    try { await job; } finally { loading.delete(dest); }
+    ctx.log(`${fileName} heruntergeladen ✓ (${(fs.statSync(dest).size / 1048576).toFixed(1)} MB)`);
   } else {
     ctx.log(`${fileName} aus Cache ✓`);
   }
@@ -149,22 +157,34 @@ const purpur = {
 };
 
 // ---------- Leaf ----------
+// Prüfsumme einer GitHub-Datei („sha256:…“)
+const ghSha = (a) => (/^sha256:([0-9a-f]{64})$/.exec(a.digest || '') || [])[1];
 const leaf = {
   id: 'leaf', name: 'Leaf', category: 'plugins', color: '#4caf7a', tps: 'paper', addonKind: 'plugins', modrinth: ['paper', 'spigot', 'bukkit'],
   description: 'Hochoptimierter Paper-Fork mit asynchronen Features – für viele Spieler.',
+  // Leafs eigene Download-Adresse gibt es nicht mehr; die Builds liegen auf GitHub, je Version der neueste (1.10.0)
+  async releases() {
+    const rel = await fetchJson(api('github') + '/repos/Winds-Studio/Leaf/releases?per_page=60', { ttl: 30 * 60e3 });
+    const out = [];
+    for (const r of rel) {
+      const v = (/^ver-(\d[\w.-]*)$/.exec(r.tag_name) || [])[1];
+      if (!v || r.draft) continue;
+      const jars = (r.assets || []).filter((a) => a.name.startsWith(`leaf-${v}`) && a.name.endsWith('.jar'));
+      const a = jars.find((x) => !/reobf|mojmap/.test(x.name)) || jars.find((x) => /mojmap/.test(x.name)) || jars[0];
+      if (a) out.push({ mc: v, id: (/-(\d+)\.jar$/.exec(a.name.slice(`leaf-${v}`.length)) || [])[1] || '1', url: a.browser_download_url, file: a.name, sha256: ghSha(a), time: a.updated_at, prerelease: r.prerelease });
+    }
+    return out;
+  },
   async versions() {
-    const j = await fetchJson(api('leaf') + '/projects/leaf');
-    return j.versions.map((v) => ({ id: v, stable: true })).sort(byVersionDesc);
+    return (await this.releases()).map((r) => ({ id: r.mc, stable: !r.prerelease })).sort(byVersionDesc);
   },
   async builds(version) {
-    const j = await fetchJson(`${api('leaf')}/projects/leaf/versions/${version}/builds`, { ttl: 5 * 60e3 });
-    return j.builds.slice().reverse().map((b) => ({ id: String(b.build), stable: b.channel !== 'experimental', time: b.time, file: b.downloads.primary.name, sha256: b.downloads.primary.sha256 }));
+    return (await this.releases()).filter((r) => r.mc === version).map((r) => ({ id: r.id, stable: !r.prerelease, time: r.time }));
   },
   async install(ctx) {
-    const builds = await this.builds(ctx.version);
-    const b = builds.find((x) => x.id === String(ctx.build)) || builds[0];
-    const url = `${api('leaf')}/projects/leaf/versions/${ctx.version}/builds/${b.id}/downloads/${b.file}`;
-    const src = await cached(`leaf/${ctx.version}/${b.id}`, url, b.file, ctx, { sha256: b.sha256 });
+    const b = (await this.releases()).find((r) => r.mc === ctx.version);
+    if (!b) throw new Error(`Keine Builds für Leaf ${ctx.version}`);
+    const src = await cached(`leaf/${ctx.version}/${b.id}`, b.url, b.file, ctx, { sha256: b.sha256 });
     await copyTo(src, ctx.dir, 'server.jar');
     return { build: b.id, launch: { jar: 'server.jar' } };
   },
@@ -407,15 +427,21 @@ const bungeecord = {
   id: 'bungeecord', name: 'BungeeCord', category: 'proxy', color: '#e8c33d', tps: 'none', proxy: true, addonKind: 'plugins', modrinth: ['bungeecord', 'waterfall'],
   description: 'Klassischer Proxy, um mehrere Server zu einem Netzwerk zu verbinden.',
   async versions() { return [{ id: 'latest', stable: true }]; },
+  // BungeeCord ist vom Spigot-Jenkins zu GitHub umgezogen, Build-Nummern laufen weiter (1.10.0)
+  async releases() {
+    const rel = await fetchJson(api('github') + '/repos/SpigotMC/BungeeCord/releases?per_page=15', { ttl: 30 * 60e3 });
+    return rel.map((r) => ({ n: (/^build\/b(\d+)$/.exec(r.tag_name) || [])[1], a: (r.assets || []).find((x) => x.name === 'BungeeCord.jar'), r })).filter((x) => x.n && x.a && !x.r.draft);
+  },
   async builds() {
-    const j = await fetchJson(api('spigot') + '/jenkins/job/BungeeCord/api/json?tree=builds[number,result,timestamp]{0,15}', { ttl: 10 * 60e3 });
-    return j.builds.filter((b) => b.result === 'SUCCESS').map((b) => ({ id: String(b.number), stable: true, time: new Date(b.timestamp).toISOString() }));
+    return (await this.releases()).map((x) => ({ id: x.n, stable: !x.r.prerelease, time: x.r.published_at }));
   },
   async install(ctx) {
-    const b = ctx.build || (await this.builds())[0].id;
-    const src = await cached(`bungeecord/${b}`, `${api('spigot')}/jenkins/job/BungeeCord/${b}/artifact/bootstrap/target/BungeeCord.jar`, 'BungeeCord.jar', ctx);
+    const all = await this.releases();
+    const b = all.find((x) => x.n === String(ctx.build)) || all[0];
+    if (!b) throw new Error('Keine Builds für BungeeCord ' + ctx.version);
+    const src = await cached(`bungeecord/${b.n}`, b.a.browser_download_url, 'BungeeCord.jar', ctx, { sha256: ghSha(b.a) });
     await copyTo(src, ctx.dir, 'server.jar');
-    return { build: b, launch: { jar: 'server.jar' } };
+    return { build: b.n, launch: { jar: 'server.jar' } };
   },
 };
 

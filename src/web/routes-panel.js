@@ -92,7 +92,30 @@ r.delete('/java/:major', requirePerm('java.manage'), A(async (req) => {
 }));
 
 // ---------- Benutzer ----------
-r.get('/users', requirePerm('users.manage'), (req, res) => res.json(db.data.users.map((u) => ({ ...auth.publicUser(u), sessions: db.data.sessions.filter((s) => s.userId === u.id).length }))));
+r.get('/users', requirePerm('users.manage'), (req, res) => res.json(db.data.users.map((u) => {
+  const own = db.data.sessions.filter((s) => s.userId === u.id);
+  // „zuletzt aktiv“ = letzter Zugriff, nicht letzte Anmeldung (1.10.0)
+  return { ...auth.publicUser(u), sessions: own.length, lastActive: Math.max(u.lastLogin || 0, ...own.map((s) => s.lastSeen || 0)) || null };
+})));
+
+// Aktivität der Benutzer (1.10.0): kompakte Zeilen [Zeit, Benutzer, Bereich, Server] der letzten 90 Tage, gezählt wird im Browser.
+// Stammt aus dem Aktivitätsprotokoll, daher zusätzlich „audit.view“. Bereichsnummern = AREAS in web/js/views/useractivity.js.
+const ACTIVITY_AREAS = [
+  /^auth\.login$/, /^server\.(start|stop|restart|kill)$/, /^server\.command$/, /^(files|logs)\./, /^addons\./, /^players\./, /^(backup|world)\./, /./,
+];
+r.get('/users/activity', requirePerm('users.manage'), requirePerm('audit.view'), (req, res) => {
+  const from = Date.now() - 91 * 864e5;
+  const users = db.data.users.map((u) => u.username);
+  const idx = new Map(users.map((n, i) => [n, i]));
+  const born = db.data.users.map((u) => u.createdAt || 0); // älter = gehörte einem gelöschten Konto mit gleichem Namen
+  const visible = new Set(auth.visibleServers(req.user).map((s) => s.id));
+  const rows = [];
+  for (const a of db.data.audit) {
+    if (a.t < from || !idx.has(a.user) || a.t < born[idx.get(a.user)]) continue; // „system“ (Zeitpläne) und gelöschte Konten zählen nicht
+    rows.push([a.t, idx.get(a.user), ACTIVITY_AREAS.findIndex((x) => x.test(a.action)), visible.has(a.serverId) ? a.serverId : null]);
+  }
+  res.json({ users, rows, since: db.data.audit.length ? db.data.audit[0].t : Date.now() });
+});
 r.get('/perms', (req, res) => res.json({ global: auth.GLOBAL_PERMS, server: auth.SERVER_PERMS, presets: auth.ROLE_PRESETS }));
 
 // Live: Benutzer-Seiten aller Verwalter + Browser des betroffenen Kontos (1.6.0)
@@ -119,6 +142,8 @@ r.patch('/users/:uid', json, requirePerm('users.manage'), A(async (req) => {
   const b = req.body || {};
   if (u.role === 'owner' && req.user.role !== 'owner') throw new HttpError(403, 'Der Besitzer kann nur von sich selbst bearbeitet werden');
   guardTarget(req, u, b);
+  // Vor jeder Änderung prüfen: über ein fremdes Konto darf niemand an mehr Rechte kommen (1.10.0)
+  if (b.resetPassword && u.id !== req.user.id) { if (!auth.covers(req.user, u)) throw new HttpError(403, 'Dieses Konto hat mehr Rechte als du – nur ein Admin kann das Passwort zurücksetzen'); }
   if (b.role && u.role !== 'owner') {
     if (!['admin', 'member'].includes(b.role)) throw new HttpError(400, 'Ungültige Rolle');
     if (b.role === 'admin' && !auth.isAdmin(req.user)) throw new HttpError(403, 'Nur Admins können Admins ernennen');

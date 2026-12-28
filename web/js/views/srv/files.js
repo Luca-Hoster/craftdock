@@ -4,6 +4,7 @@ import { S } from '../../state.js';
 import { h, ic, mount, bytes, dateTime, ago, toastError, toast, menu, ask, confirm, sheet, progress, busy, debounce, empty, spinner } from '../../ui.js';
 import { createEditor } from '../../editor.js';
 import { go } from '../../app.js';
+import { guard, confirmLeave } from '../../guard.js';
 
 const TEXT = /\.(txt|properties|json|json5|ya?ml|toml|cfg|conf|ini|log|md|sh|bat|cmd|js|mcmeta|mcfunction|sk|csv|xml|html|css|lang|secret|snbt|env|list)$/i;
 const ARCH = /\.(zip|tar\.gz|tgz|tar|gz|mrpack)$/i;
@@ -64,7 +65,7 @@ export default async function filesTab(ctx) {
     if (!(await confirmLeaveEditor())) return;
     path = p;
     clearSearch(false);
-    if (push) history.replaceState(null, '', `#/server/${sid}/files${path ? '/' + path : ''}`);
+    if (push) history.replaceState(history.state, '', `#/server/${sid}/files${path ? '/' + path : ''}`);
     closeEditor(true);
     await list();
   }
@@ -318,6 +319,7 @@ export default async function filesTab(ctx) {
     const saveBtn = h('button.btn.sm.primary', { disabled: !canWrite, onclick: () => save() }, ic('check'), 'Speichern');
     const info = h('span.tiny.muted');
     editor = createEditor({ value: data.content, name: p, readOnly: !canWrite, onSave: () => save(), onChange: (d) => { dirty.classList.toggle('hidden', !d); } });
+    editor.save = () => save();
     async function save(force = false) {
       if (!canWrite) return;
       const err = editor.validate();
@@ -325,13 +327,14 @@ export default async function filesTab(ctx) {
         const ok = await confirm({ title: 'Mögliches Problem gefunden', text: t(err) + '<br><br>' + t('Trotzdem speichern?'), ok: 'Trotzdem speichern', danger: true });
         if (!ok) return;
       }
-      await busy(saveBtn, async () => {
+      return busy(saveBtn, async () => {
         try {
           const r = await api.put(`/servers/${sid}/files/write?path=${encodeURIComponent(p)}${force ? '&force=1' : ''}`, { content: editor.value, mtime: force ? undefined : mtime });
           mtime = r.mtime;
           editor.markSaved();
           info.textContent = t('Gespeichert') + ' ' + new Date().toLocaleTimeString(locale());
           toast('Gespeichert', p.split('/').pop() + (ctx.server().state === 'online' ? ' – ggf. Neustart/Reload nötig' : ''), 'success', 2200);
+          return true;
         } catch (e) {
           if (e.status === 409) {
             const ok = await confirm({ title: 'Datei wurde geändert', text: 'Jemand (oder der Server) hat die Datei inzwischen verändert. Deine Version trotzdem speichern? Die andere Version bleibt im Versionsverlauf erhalten.', ok: 'Überschreiben', danger: true });
@@ -354,7 +357,7 @@ export default async function filesTab(ctx) {
       h('div.tiny.faint', { style: { padding: '6px 4px' } }, 'Strg+S speichern · Strg+F suchen · Tab/Shift+Tab einrücken · jede gespeicherte Version bleibt 15× im Verlauf'));
     listView.classList.add('hidden');
     editorView.classList.remove('hidden');
-    history.replaceState(null, '', `#/server/${sid}/files/${p}`);
+    history.replaceState(history.state, '', `#/server/${sid}/files/${p}`);
     setTimeout(() => editor.focus(), 50);
   }
   async function versions(p) {
@@ -369,25 +372,22 @@ export default async function filesTab(ctx) {
       foot: (a) => [h('button.btn', { onclick: () => a.close() }, 'Schließen'), canWrite && list.length ? h('button.btn.primary', { onclick: () => { if (!chosen) return; editor.value = view.dataset.content; editor.textarea.dispatchEvent(new Event('input')); a.close(); toast('Version geladen', 'Zum Übernehmen jetzt speichern', 'info'); } }, 'In Editor laden') : null],
     });
   }
-  async function confirmLeaveEditor() {
-    if (!editor || !editor.isDirty()) return true;
-    return confirm({ title: 'Ungespeicherte Änderungen', text: 'Deine Änderungen gehen verloren, wenn du die Datei schließt.', ok: 'Verwerfen', danger: true });
-  }
+  // Gemeinsame Rückfrage (guard.js) – gilt auch, wenn man über Seitenleiste oder Tabs weggeht (1.10.0)
+  guard({ el, dirty: () => !!editor && editor.isDirty(), save: () => editor.save(), discard: () => editor && editor.markSaved() });
+  const confirmLeaveEditor = confirmLeave;
   async function closeEditor(silent = false) {
     if (!silent && !(await confirmLeaveEditor())) return;
     editor = null; editorPath = null;
     editorView.classList.add('hidden');
     listView.classList.remove('hidden');
-    if (!silent) { history.replaceState(null, '', `#/server/${sid}/files${path ? '/' + path : ''}`); list(); }
+    if (!silent) { history.replaceState(history.state, '', `#/server/${sid}/files${path ? '/' + path : ''}`); list(); }
   }
   const esc2 = (s) => String(s).replace(/</g, '&lt;');
-  const beforeUnload = (e) => { if (editor && editor.isDirty()) { e.preventDefault(); e.returnValue = ''; } };
-  window.addEventListener('beforeunload', beforeUnload);
 
   await open(ctx.rest || '', { push: false });
   return {
     el, fill: true,
     navigate: (rest) => open(rest || ''),
-    cleanup: () => { window.removeEventListener('beforeunload', beforeUnload); offExtract(); },
+    cleanup: () => { offExtract(); },
   };
 }

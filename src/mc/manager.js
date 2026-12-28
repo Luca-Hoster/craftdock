@@ -57,16 +57,23 @@ function cleanModpack(m) {
   return { projectId: m.projectId, versionId: ok(m.versionId) ? m.versionId : null };
 }
 async function create(opts, user) {
-  const loader = loaders.byId[opts.type];
+  const loader = Object.hasOwn(loaders.byId, String(opts.type)) ? loaders.byId[opts.type] : null;
   if (!loader) throw Object.assign(new Error('Unbekannte Server-Software'), { status: 400 });
+  // Alles, was später in Pfaden landet, gleich hier prüfen (1.10.0)
+  const { cleanVersion, cleanJavaMajor } = require('../core/util');
+  cleanVersion(opts.version); cleanVersion(opts.build, 'Build');
+  const javaMajor = cleanJavaMajor(opts.javaMajor);
+  const modpack = cleanModpack(opts.modpack);
+  if (!opts.version && !modpack && loader.id !== 'custom') throw Object.assign(new Error('Bitte eine Version wählen'), { status: 400 });
   if (!opts.eula && !loader.proxy) throw Object.assign(new Error('Die Minecraft-EULA muss akzeptiert werden'), { status: 400 });
   const sid = id(4);
   const basePort = loader.proxy ? 25577 : 25565;
   const port = opts.port ? Number(opts.port) : await allocPort(basePort);
+  if (opts.port && !(Number.isInteger(port) && port > 0 && port < 65536)) throw Object.assign(new Error('Ungültiger Port'), { status: 400 });
   if (opts.port && usedPorts().has(port)) throw Object.assign(new Error(`Port ${port} wird bereits von einem anderen Server genutzt`), { status: 409 });
   const cfg = {
     id: sid,
-    name: String(opts.name || `${loader.name} ${opts.version || ''}`).slice(0, 48).trim(),
+    name: (String(opts.name || '').trim() || `${loader.name} ${opts.version || ''}`).slice(0, 48).trim(),
     type: loader.id,
     mcVersion: opts.version,
     build: opts.build || null,
@@ -77,7 +84,7 @@ async function create(opts, user) {
     memoryMin: Number(opts.memoryMin) || 0,
     flags: opts.flags || (loader.proxy ? 'velocity' : 'aikar'),
     jvmArgs: opts.jvmArgs ? (auth.isAdmin(user) ? String(opts.jvmArgs) : checkJvmArgs(opts.jvmArgs)) : '',
-    javaMajor: opts.javaMajor || null,
+    javaMajor,
     javaPath: (auth.isAdmin(user) && opts.javaPath) || null, // eigener Java-Pfad nur für Admins (1.8.0)
     eula: !!opts.eula,
     autoStart: !!opts.autoStart,
@@ -102,7 +109,7 @@ async function create(opts, user) {
   instances.set(sid, inst);
   bus.emit('servers');
   // Installation läuft im Hintergrund, Fortschritt kommt über die Konsole
-  install(inst, { properties: opts.properties, addons: opts.addons, jarUpload: opts.jarUpload, modpack: cleanModpack(opts.modpack) }).catch(() => {});
+  install(inst, { properties: opts.properties, addons: opts.addons, jarUpload: opts.jarUpload, modpack }).catch(() => {});
   return cfg;
 }
 
@@ -130,7 +137,9 @@ async function install(inst, extra = {}) {
     // Bei Modpacks wird Java erst bestimmt, wenn die Minecraft-Version aus dem Pack bekannt ist
     if (!extra.modpack) {
       const major = cfg.javaMajor || (await java.requiredFor(cfg.type, cfg.mcVersion));
-      ctx.java = cfg.javaPath || (await java.ensure(major, (m, o = {}) => { inst.panel(m); if (o.progress != null) ctx.progress(o.progress, m); }));
+      let said = false; // Java schon vorhanden: ensure() meldet dann nichts
+      ctx.java = cfg.javaPath || (await java.ensure(major, (m, o = {}) => { said = true; inst.panel(m); if (o.progress != null) ctx.progress(o.progress, m); }));
+      if (!said && !cfg.javaPath) inst.panel(`Java ${major} bereit ✓`);
     }
     if (extra.modpack) {
       await require('./modrinth').installModpack(inst, extra.modpack, ctx);
@@ -143,18 +152,21 @@ async function install(inst, extra = {}) {
     cfg.installedAt = Date.now();
     if (extra.properties && !loader.proxy) {
       await props.update(path.join(inst.dir, 'server.properties'), extra.properties);
+      inst.panel('Einstellungen gespeichert ✓');
     }
     db.save();
+    // Erweiterungen gehören zur Installation (1.10.0): erst danach ist der Server wirklich bereit
+    if (extra.addons && extra.addons.length) {
+      const modrinth = require('./modrinth');
+      for (const [i, a] of extra.addons.entries()) {
+        ctx.progress(Math.round((i / extra.addons.length) * 100), `Erweiterung ${i + 1} von ${extra.addons.length}`);
+        try { await modrinth.installProject(inst, a, { log: (m) => inst.panel(m) }); } catch (e) { inst.panel(`Add-on ${a} fehlgeschlagen: ${e.message}`); }
+      }
+    }
     setTask(inst, null);
     inst.setState('offline');
     inst.panel('Installation abgeschlossen ✓ – der Server kann jetzt gestartet werden.');
     inst.event('installed', { build: cfg.build });
-    if (extra.addons && extra.addons.length) {
-      const modrinth = require('./modrinth');
-      for (const a of extra.addons) {
-        try { await modrinth.installProject(inst, a, { log: (m) => inst.panel(m) }); } catch (e) { inst.panel(`Add-on ${a} fehlgeschlagen: ${e.message}`); }
-      }
-    }
     bus.emit('servers');
   } catch (e) {
     setTask(inst, null);
@@ -170,6 +182,8 @@ async function install(inst, extra = {}) {
 // backup: true = immer sichern, false = nie, undefined = laut Einstellung „Sicherheits-Backups"
 async function changeSoftware(inst, { type, version, build, backup }, user) {
   if (inst.proc) throw Object.assign(new Error('Bitte den Server zuerst stoppen'), { status: 409 });
+  const { cleanVersion } = require('../core/util');
+  cleanVersion(version); cleanVersion(build, 'Build');
   const cfg = inst.cfg;
   if (backup === true || (backup === undefined && db.data.settings.safetyBackups !== false)) {
     inst.panel('Erstelle Sicherheits-Backup vor dem Software-Wechsel …');
@@ -242,6 +256,8 @@ async function moveToTrash(src, dest, tdir) {
 }
 
 async function remove(inst, user, { keepBackups = true } = {}) {
+  // Sonst schreibt die Installation in einen neuen, unsichtbaren Ordner weiter (1.10.0)
+  if (inst.state === 'installing') throw Object.assign(new Error('Der Server wird gerade installiert – bitte warte, bis die Installation fertig ist, und lösche ihn dann.'), { status: 409 });
   if (inst.proc) await inst.stop('delete');
   inst.flushEvents();
   await inst.stopSleeper();

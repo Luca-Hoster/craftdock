@@ -29,6 +29,7 @@ import { S, wireLive } from './state.js';
 import { h, ic, $, mount, clear, menu, toast, toastError, ago, esc, statusBadge, avatar, debounce, extImg } from './ui.js';
 import { icon } from './icons.js';
 import { logoMark } from './brand.js';
+import { hasUnsaved, confirmLeave, dropGuards, dropQuestion } from './guard.js';
 import { groupHead, openOrder } from './views/order.js';
 
 // ---------- Darstellung ----------
@@ -71,11 +72,22 @@ const ROUTES = [
 let current = { mod: null, cleanup: null, key: null };
 let shell = null;
 
-export function go(path) { if (location.hash !== '#' + path) location.hash = path; else route(); }
+// force = ohne Rückfrage (z. B. Server wurde gelöscht)
+let force = false;
+export function go(path, opts = {}) {
+  if (opts.force) dropQuestion();
+  if (location.hash !== '#' + path) { force = !!opts.force; location.hash = path; }
+  else if (opts.force) { pos = at; route(); }
+  else confirmLeave().then((ok) => (ok ? route() : ok === false && S.emit('stay')));
+}
 export const currentPath = () => decodeURIComponent(location.hash.replace(/^#/, '') || '/');
 
 // keep = gleiche Seite nur neu aufbauen (eigene Rechte geändert): Scroll-Position danach wiederherstellen (1.8.1)
+// Jeder Aufruf bekommt eine Nummer: Wechselt man schnell weiter, während eine Seite noch lädt, wird die alte verworfen –
+// vorher zeigte die Seitenleiste den neuen Server und der Inhalt noch den alten (1.10.0)
+let routeNo = 0;
 async function route({ keep = false } = {}) {
+  const no = ++routeNo;
   const path = currentPath();
   if (path.startsWith('/invite/')) return (await import('./views/auth.js')).invite(root(), path.slice(8));
   if (!S.me) return;
@@ -85,6 +97,7 @@ async function route({ keep = false } = {}) {
     const m = path.match(re);
     if (!m) continue;
     const mod = await loader();
+    if (no !== routeNo) return;
     const params = m.slice(1).map((x) => (x ? decodeURIComponent(x) : x));
     highlightNav(path);
     // Gleiche Ansicht (z. B. anderer Server-Tab): nur aktualisieren
@@ -92,11 +105,12 @@ async function route({ keep = false } = {}) {
       if (current.update(params) !== false) return;
     }
     if (current.cleanup) try { current.cleanup(); } catch {}
+    current = {};
     const content = h('div', { style: { height: '100%' } });
     const ctx = {
       params, content,
-      toolbar: (left, right) => { mount(shell.tbLeft, left || ''); mount(shell.tbRight, right || ''); },
-      setActions: (right) => mount(shell.tbRight, right || ''),
+      toolbar: (left, right) => { if (no !== routeNo) return; mount(shell.tbLeft, left || ''); mount(shell.tbRight, right || ''); },
+      setActions: (right) => { if (no === routeNo) mount(shell.tbRight, right || ''); },
     };
     mount(shell.tbLeft); mount(shell.tbRight);
     const top = keep ? shell.content.scrollTop : 0;
@@ -104,13 +118,40 @@ async function route({ keep = false } = {}) {
     shell.content.scrollTop = 0;
     let res;
     try { res = await mod.default(ctx); } catch (e) { console.error(e); mount(content, h('div.page', {}, h('div.banner.red', {}, ic('error'), h('div.grow', {}, h('div.b-title', {}, 'Diese Ansicht konnte nicht geladen werden'), h('div.b-text', {}, e.message)), h('button.btn.sm', { onclick: () => location.reload() }, ic('refresh'), 'Seite neu laden')))); }
+    if (no !== routeNo) { if (res && res.cleanup) try { res.cleanup(); } catch {} return; }
     if (top && currentPath() === path) shell.content.scrollTop = top;
     current = { mod, cleanup: res && res.cleanup, update: res && res.update, key: mod.key ? mod.key(params) : null };
     return;
   }
   go('/');
 }
-window.addEventListener('hashchange', () => route());
+// Ungespeicherte Änderungen (1.10.0): Die alte Seite bleibt stehen, bis die Frage beantwortet ist. Wer bleibt, bekommt die
+// alte Adresse zurück; „stay“ stellt Tabs und Auswahlfelder zurück, die schon auf das neue Ziel gesprungen sind.
+// Jeder Eintrag im Verlauf bekommt eine Nummer: at = wo der Browser steht, pos = welche Seite zu sehen ist. So lässt sich
+// auch nach „Zurück“ → „Hier bleiben“ genau dorthin zurückkehren, ohne einen Eintrag zu überschreiben.
+let at = 0, pos = 0, returning = false;
+const stamp = () => {
+  if (!history.state || history.state.i == null) history.replaceState({ i: at + 1 }, '');
+  at = history.state.i;
+};
+stamp(); pos = at;
+const show = () => { pos = at; return route(); };
+let leaving = false;
+window.addEventListener('hashchange', async () => {
+  stamp();
+  if (returning) { returning = false; if (at === pos) return; }
+  if (force) { force = false; return show(); }
+  if (leaving) return; // weiterer Wechsel bei offener Frage: danach gilt die dann aktuelle Adresse
+  if (!hasUnsaved()) return show();
+  leaving = true;
+  let ok = false;
+  try { ok = await confirmLeave(); } finally { leaving = false; }
+  if (ok === null) return;
+  if (ok) return show();
+  if (at !== pos) { returning = true; history.go(pos - at); }
+  if (shell) shell.app.classList.remove('nav-open');
+  S.emit('stay');
+});
 
 // ---------- Oberfläche ----------
 const root = () => $('#root');
@@ -148,7 +189,7 @@ function buildShell() {
   S.on('servers', renderNav);
   S.on('layout', renderNav);
   // Eigene Rechte geändert: Seitenleiste + aktuelle Seite neu aufbauen (fehlt ein Recht, zeigt die Seite das sofort)
-  S.on('me', () => { renderNav(); current.key = Symbol('me'); current.update = null; route({ keep: true }); });
+  S.on('me', () => { renderNav(); current.key = Symbol('me'); current.update = null; if (!hasUnsaved()) route({ keep: true }); }); // Eingaben nicht wegwerfen (1.10.0)
   S.on('server', renderNav);
   S.on('notifications', () => { const d = bell.querySelector('.dot'); if (S.unread && !d) bell.append(h('span.dot')); if (!S.unread && d) d.remove(); });
   S.emit('notifications');
@@ -166,8 +207,11 @@ async function checkBuild() {
   if (!v || !v.build) return;
   if (!loadedBuild) { loadedBuild = v.build; return; }
   if (v.build !== loadedBuild) {
-    toast('CraftDock wurde aktualisiert', 'Die Seite wird neu geladen …', 'info', 3000);
-    setTimeout(() => location.reload(), 1500);
+    // Offene Eingaben nicht wegwerfen (1.10.0): erst neu laden, wenn sie gespeichert oder verworfen sind
+    if (hasUnsaved()) toast('CraftDock wurde aktualisiert', 'Speichere deine Änderungen – danach lädt die Seite neu.', 'warn', 9000);
+    else toast('CraftDock wurde aktualisiert', 'Die Seite wird neu geladen …', 'info', 3000);
+    const reload = () => (hasUnsaved() ? setTimeout(reload, 1500) : location.reload());
+    setTimeout(reload, 1500);
   }
 }
 
@@ -209,6 +253,8 @@ function userMenu(anchor) {
   ]);
 }
 async function logout() {
+  if (!(await confirmLeave())) return;
+  dropGuards();
   await api.post('/auth/logout').catch(() => {});
   live.stop();
   location.hash = '';

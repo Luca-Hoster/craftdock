@@ -2,6 +2,7 @@ import { api } from '../../api.js';
 import { S } from '../../state.js';
 import { h, ic, mount, bytes, dateTime, ago, duration, toastError, toast, confirm, ask, busy, empty, menu, toggle, spinner, t } from '../../ui.js';
 import { go } from '../../app.js';
+import { guard } from '../../guard.js';
 
 export default async function backupsTab(ctx) {
   const { sid } = ctx;
@@ -62,20 +63,32 @@ export default async function backupsTab(ctx) {
     try { await api.post(`/servers/${sid}/backups/${b.id}/restore`, { safety: r.checked !== false }); toast('Wiederherstellung läuft', 'Fortschritt oben im Banner', 'info'); } catch (e) { toastError(e); }
   }
 
+  let rulesDirty = () => false;
   function renderSettings(st) {
+    if (settingsBox.firstChild && rulesDirty()) return; // Liste neu geladen: halb ausgefüllte Regeln stehen lassen (1.10.0)
     const cfg = ctx.server().backup || { keep: 10, exclude: [] };
     const can = (ctx.server().perms || []).includes('settings');
     const excl = h('textarea.input.mono', { rows: 4, value: (cfg.exclude || []).join('\n'), placeholder: 'z. B.\nplugins/dynmap/web\nworld/region-backup', disabled: !can });
     const keep = h('input.input', { type: 'number', min: 1, max: 200, value: cfg.keep || st?.keepLast || 5, style: { width: '90px' }, disabled: !can || !cfg.keepOverride });
     const override = toggle(!!cfg.keepOverride, (on) => { keep.disabled = !on; }, { disabled: !can });
+    const state = () => JSON.stringify([override.checked, override.checked ? Number(keep.value) : 0, excl.value.trim()]);
+    let saved = state();
+    rulesDirty = () => state() !== saved;
+    const save = async () => {
+      try {
+        await api.patch(`/servers/${sid}`, { backup: { keep: Number(keep.value), keepOverride: override.checked, exclude: excl.value.split('\n').map((x) => x.trim()).filter(Boolean) } });
+        saved = state();
+        toast('Gespeichert', '', 'success', 2000);
+        return true;
+      } catch (err) { toastError(err); }
+    };
+    guard({ el: excl, dirty: rulesDirty, save });
     mount(settingsBox, h('div.card', {},
-      h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--gray)' } }, ic('gear')), h('h3.grow', {}, 'Backup-Regeln'), h('button.btn.sm.plain', { onclick: () => go('/settings/storage') }, 'Globale Speicherregeln', ic('chevronRight'))),
+      h('div.card-head.wraps', {}, h('div.card-title-icon', { style: { background: 'var(--gray)' } }, ic('gear')), h('h3.grow', {}, 'Backup-Regeln'), h('button.btn.sm.plain', { onclick: () => go('/settings/storage') }, 'Globale Speicherregeln', ic('chevronRight'))),
       h('div.settings-group', { style: { boxShadow: 'none', background: 'var(--card-2)' } },
-        h('div.setting', {}, h('div.s-text', {}, h('div.s-title', {}, 'Eigene Anzahl „letzte Backups"'), h('div.s-desc', {}, `Sonst gilt das globale Profil (${st ? st.keepLast : '?'} + Tages/Wochen/Monats-Backups)`)), h('div.s-ctrl', {}, keep, override)),
+        h('div.setting.wraps', {}, h('div.s-text', {}, h('div.s-title', {}, 'Eigene Anzahl „letzte Backups"'), h('div.s-desc', {}, `Sonst gilt das globale Profil (${st ? st.keepLast : '?'} + Tages/Wochen/Monats-Backups)`)), h('div.s-ctrl', {}, keep, override)),
         h('div.setting.stack', {}, h('div.s-text', {}, h('div.s-title', {}, 'Ausschließen'), h('div.s-desc', {}, 'Ein Pfad pro Zeile (relativ zum Serverordner). Logs, Caches und Karten-Kacheln sind bereits ausgeschlossen.')), h('div.s-ctrl', {}, excl))),
-      can ? h('div.row.mt-12', {}, h('span.spacer'), h('button.btn.sm.primary', { onclick: (e) => busy(e.currentTarget, async () => {
-        try { await api.patch(`/servers/${sid}`, { backup: { keep: Number(keep.value), keepOverride: override.checked, exclude: excl.value.split('\n').map((x) => x.trim()).filter(Boolean) } }); toast('Gespeichert', '', 'success', 2000); } catch (err) { toastError(err); }
-      }) }, 'Speichern')) : null,
+      can ? h('div.row.mt-12', {}, h('span.spacer'), h('button.btn.sm.primary', { onclick: (e) => busy(e.currentTarget, save) }, 'Speichern')) : null,
       h('p.tiny.faint.mt-12', {}, 'Tipp: Unter „Zeitpläne" lassen sich automatische Backups einrichten (z. B. täglich 4 Uhr).')));
   }
 

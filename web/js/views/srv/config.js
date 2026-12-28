@@ -2,6 +2,7 @@ import { api } from '../../api.js';
 import { h, ic, mount, toggle, slider, select, toastError, toast, busy, confirm, askPassword, bytes, ago, empty, ask } from '../../ui.js';
 import { ansiToHtml } from '../../ansi.js';
 import { go } from '../../app.js';
+import { guard } from '../../guard.js';
 
 export default async function configTab(ctx) {
   const { sid } = ctx;
@@ -35,17 +36,18 @@ export default async function configTab(ctx) {
     showBar(n > 0);
     if (k === 'motd') renderMotd();
   };
-  async function save(btn) {
-    await busy(btn, async () => {
-      try {
-        const r = await api.put(`/servers/${sid}/properties`, { changes });
-        data.values = { ...data.values, ...changes };
-        Object.keys(changes).forEach((k) => delete changes[k]);
-        showBar(false);
-        toast('Gespeichert', r.restartRequired ? 'Neustart nötig, damit die Änderungen aktiv werden' : 'Wird beim nächsten Start übernommen', 'success');
-        if (r.restartRequired) ctx.server().needsRestart = 'server.properties wurde geändert.';
-      } catch (e) { toastError(e); }
-    });
+  guard({ el, dirty: () => Object.keys(changes).length > 0, save: () => saveNow() });
+  const save = (btn) => busy(btn, saveNow);
+  async function saveNow() {
+    try {
+      const r = await api.put(`/servers/${sid}/properties`, { changes });
+      data.values = { ...data.values, ...changes };
+      Object.keys(changes).forEach((k) => delete changes[k]);
+      showBar(false);
+      toast('Gespeichert', r.restartRequired ? 'Neustart nötig, damit die Änderungen aktiv werden' : 'Wird beim nächsten Start übernommen', 'success');
+      if (r.restartRequired) ctx.server().needsRestart = 'server.properties wurde geändert.';
+      return true;
+    } catch (e) { toastError(e); }
   }
 
   // MOTD-Vorschau

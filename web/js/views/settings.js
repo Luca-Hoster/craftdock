@@ -2,10 +2,18 @@ import { locale, LANGS, getLang, t, langFlag } from '../i18n.js';
 import { api, live } from '../api.js';
 import { S } from '../state.js';
 import { h, ic, mount, toggle, select, segmented, slider, toastError, toast, busy, confirm, askPassword, ask, sheet, bytes, num, ago, dateTime, spinner, setting, group, copyField, empty, successCheck, progress, checkbox, avatar } from '../ui.js';
+import { guard } from '../guard.js';
 import { go, getPrefs, applyPrefs, ACCENTS } from '../app.js';
 import { waitForRestart } from './auth.js';
 import { logoMark } from '../brand.js';
 import { LineChart } from '../chart.js';
+
+// Öffnet bei Cloudflare das Token-Formular fertig ausgefüllt (1.10.0, wie in Trupp – dort im echten Dashboard bestätigt).
+// „argotunnel“ steht nicht in der Anleitung von Cloudflare; Unbekanntes lässt die Seite stillschweigend weg, darum zusätzlich
+// die zweite Schreibweise als Reserve.
+const CF_TOKEN_URL = 'https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=' + encodeURIComponent(JSON.stringify([
+  { key: 'argotunnel', type: 'edit' }, { key: 'cloudflare_tunnel', type: 'edit' }, { key: 'zone', type: 'read' }, { key: 'dns', type: 'edit' },
+])) + '&accountId=*&zoneId=all&name=CraftDock';
 
 const SECTIONS = [
   { id: 'account', label: 'Mein Konto', icon: 'user', color: '--accent' },
@@ -46,10 +54,11 @@ export default async function settingsView(ctx) {
     body.lastChild.replaceWith(h('div.fade-in', {}, content.el || content));
     cleanup = content.cleanup || null;
   }
+  const offStay = S.on('stay', () => { const m = body.querySelector('select.hide-desktop'); if (m) m.value = current; });
   await show(current);
   return {
     update: (params) => { const id = sections.find((s) => s.id === params[0]) ? params[0] : 'account'; if (id !== current) { const sc = ctx.content.closest('.content'); if (sc) sc.scrollTop = 0; show(id); } return true; },
-    cleanup: () => cleanup && cleanup(),
+    cleanup: () => { offStay(); if (cleanup) cleanup(); },
   };
 }
 
@@ -319,11 +328,23 @@ const VIEWS = {
       };
       mount(el,
         h('div.banner', {}, ic('cloud'), h('div', {}, h('div.b-title', {}, 'Panel sicher im Internet erreichbar machen'), h('div.b-text', {}, 'Über einen Cloudflare Tunnel – ohne Portfreigabe am Router, mit automatischem HTTPS. Du brauchst nur eine Domain bei Cloudflare.'))),
-        h('details.card', { style: { marginBottom: '16px' } }, h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, 'So erstellst du den API-Token (2 Minuten)'),
-          h('ol.small', { style: { lineHeight: 1.8, marginTop: '10px' } },
-            h('li', {}, 'Öffne ', h('a', { href: 'https://dash.cloudflare.com/profile/api-tokens', target: '_blank' }, 'dash.cloudflare.com → Mein Profil → API-Token'), ' → „Token erstellen" → „Benutzerdefiniertes Token".'),
-            h('li', {}, 'Berechtigungen: ', h('b', {}, 'Konto · Cloudflare Tunnel · Bearbeiten'), ', ', h('b', {}, 'Zone · DNS · Bearbeiten'), ', ', h('b', {}, 'Zone · Zone · Lesen'), '.'),
-            h('li', {}, 'Zonenressourcen: deine Domain. Token erstellen und hier einfügen.'))),
+        h('details.card', { open: true, style: { marginBottom: '16px' } }, h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, 'So erstellst du den API-Token (1 Minute)'),
+          h('ol.small', { style: { lineHeight: 1.8, margin: '10px 0 14px' } },
+            h('li', {}, 'Klicke auf den Knopf und melde dich bei Cloudflare an. Dort ist schon alles ausgefüllt – nur den Namen kannst du noch ändern.'),
+            h('li', {}, 'Unten auf „Weiter zur Zusammenfassung“, dann auf „Token erstellen“.'),
+            h('li', {}, 'Token kopieren, hier einfügen und Domain und Subdomain eintragen.')),
+          h('a.btn.primary', { href: CF_TOKEN_URL, target: '_blank', rel: 'noopener noreferrer' }, ic('external'), 'Token bei Cloudflare erstellen'),
+          // Reserve, falls Cloudflare den Link oben einmal ändert
+          h('details.cf-manual', {}, h('summary', {}, 'Knopf geht nicht? So erstellst du den Token von Hand'),
+            h('ol.small', {},
+              h('li', {}, 'Öffne ', h('a', { href: 'https://dash.cloudflare.com/profile/api-tokens', target: '_blank', rel: 'noopener noreferrer' }, 'dash.cloudflare.com → Mein Profil → API-Token'), '.'),
+              h('li', {}, '„Token erstellen“ wählen, dann „Benutzerdefiniertes Token“. Der Name ist egal, zum Beispiel CraftDock.'),
+              h('li', {}, 'Diese drei Berechtigungen hinzufügen:', h('ul', {},
+                h('li', {}, h('b', {}, 'Konto · Cloudflare Tunnel · Bearbeiten')),
+                h('li', {}, h('b', {}, 'Zone · DNS · Bearbeiten')),
+                h('li', {}, h('b', {}, 'Zone · Zone · Lesen')))),
+              h('li', {}, 'Bei den Kontoressourcen dein Konto und bei den Zonenressourcen deine Domain auswählen.'),
+              h('li', {}, 'Token erstellen, kopieren und unten einfügen. Cloudflare zeigt ihn nur einmal an.')))),
         group(setting('API-Token', null, token), setting('Domain', 'Muss in deinem Cloudflare-Konto liegen', domain), setting('Subdomain', 'Leer = Hauptdomain', sub), setting('Adresse', null, preview)),
         h('div.row.mt-16', {}, again ? h('button.btn', { onclick: render }, 'Abbrechen') : null, h('span.spacer'), btn), steps);
     }
@@ -429,7 +450,14 @@ const VIEWS = {
     const s = await api.get('/panel/settings');
     let hooks = structuredClone(s.webhooks || []);
     const el = h('div');
-    const save = async () => { try { const r = await api.patch('/panel/settings', { webhooks: hooks }); hooks = r.webhooks; toast('Gespeichert', '', 'success', 1500); render(); } catch (e) { toastError(e); } };
+    // Vergleich ohne Reihenfolge der Ereignisse (an- und wieder abhaken ist keine Änderung)
+    const state = () => JSON.stringify(hooks.map((w) => [w.name, w.url, w.enabled !== false, [...(w.events || [])].sort(), w.servers]));
+    let saved = state();
+    guard({ el, dirty: () => state() !== saved, save: () => save() });
+    const save = async () => {
+      if (hooks.some((w) => !String(w.url || '').trim())) { toast('Bitte bei jedem Webhook eine URL eintragen', '', 'warn'); return false; } // sonst fiele er beim Speichern still weg
+      try { const r = await api.patch('/panel/settings', { webhooks: hooks }); hooks = r.webhooks; saved = state(); toast('Gespeichert', '', 'success', 1500); render(); return true; } catch (e) { toastError(e); }
+    };
     const render = () => mount(el,
       h('p.muted', { style: { marginBottom: '14px' } }, 'Schicke Ereignisse in einen Discord-Kanal (Kanal → Integrationen → Webhooks → URL kopieren) oder an eine beliebige URL.'),
       hooks.length ? hooks.map((w, i) => h('div.settings-group', {},
@@ -438,7 +466,7 @@ const VIEWS = {
         h('div.setting.stack', {}, h('div.s-title', {}, 'Ereignisse'), h('div.row.wrap', { style: { gap: '8px 16px' } }, Object.entries(s.webhookEvents).map(([k, l]) => checkbox(l, (w.events || []).includes(k), (on) => { w.events = on ? [...(w.events || []), k] : w.events.filter((x) => x !== k); })))),
         h('div.setting', {}, toggle(w.enabled !== false, (v) => (w.enabled = v)), h('span.grow', {}, 'Aktiv'),
           h('button.btn.sm', { onclick: (e) => busy(e.currentTarget, () => api.post('/panel/webhooks/test', { url: w.url }).then(() => toast('Test gesendet', '', 'success')).catch(toastError)) }, 'Testen'),
-          h('button.btn.sm.tinted.red', { onclick: () => { hooks.splice(i, 1); save(); } }, 'Entfernen')))) : h('div.card', {}, empty('message', 'Keine Webhooks', 'Z. B. Absturz-Warnungen oder „Server online" direkt in Discord.')),
+          h('button.btn.sm.tinted.red', { onclick: () => { hooks.splice(i, 1); render(); save(); } }, 'Entfernen')))) : h('div.card', {}, empty('message', 'Keine Webhooks', 'Z. B. Absturz-Warnungen oder „Server online" direkt in Discord.')),
       h('div.row.mt-16', {}, h('button.btn', { onclick: () => { hooks.push({ name: 'Discord', url: '', enabled: true, events: ['online', 'crash', 'backup'], servers: '*' }); render(); } }, ic('plus'), 'Webhook hinzufügen'), h('span.spacer'), h('button.btn.primary', { onclick: save }, 'Speichern')));
     render();
     return el;
@@ -545,6 +573,8 @@ async function apiSettings() {
     results[k] = await api.post('/panel/apis/test', { key: k, url: edits[k] !== undefined ? edits[k] : undefined }).catch((e) => ({ ok: false, error: e.message }));
     render();
   }
+  const isDirty = () => Object.entries(edits).some(([k, v]) => v !== list.find((x) => x.key === k).url);
+  guard({ el, dirty: isDirty, save: () => save() });
   async function save() {
     const changes = Object.fromEntries(Object.entries(edits).filter(([k, v]) => v !== list.find((x) => x.key === k).url));
     if (!Object.keys(changes).length) return toast('Keine Änderungen', '', 'info', 1500);
@@ -555,10 +585,11 @@ async function apiSettings() {
       for (const k of Object.keys(changes)) delete edits[k];
       toast('Gespeichert', 'Neue Adressen gelten ab sofort', 'success');
       render();
+      return true;
     } catch (e) { toastError(e); }
   }
   function render() {
-    const dirty = Object.entries(edits).some(([k, v]) => v !== list.find((x) => x.key === k).url);
+    const dirty = isDirty();
     const custom = list.filter((a) => a.custom).length;
     const failed = Object.values(results).filter((r) => r && r !== 'busy' && !r.ok).length;
     mount(summary, 'Hersteller-APIs ', h('span.small.muted', {}, `(${list.length} Adressen${custom ? `, ${custom} angepasst` : ''})`), failed ? h('span.badge.red', { style: { marginLeft: '8px' } }, `${failed} nicht erreichbar`) : null);

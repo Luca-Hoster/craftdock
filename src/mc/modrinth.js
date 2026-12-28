@@ -328,6 +328,8 @@ async function installModpack(inst, spec, ctx) {
   else if (dep['quilt-loader']) { cfg.type = 'quilt'; cfg.build = dep['quilt-loader']; }
   else if (dep['fabric-loader']) { cfg.type = 'fabric'; cfg.build = dep['fabric-loader']; }
   else cfg.type = 'vanilla';
+  const { cleanVersion } = require('../core/util'); // Angaben aus dem Modpack landen in Pfaden (1.10.0)
+  cleanVersion(cfg.mcVersion); cleanVersion(cfg.build, 'Build');
   cfg.modpack = { name: index.name, version: index.versionId, projectId: spec.projectId || null };
   ctx.log(`Modpack "${index.name}" → ${cfg.type} ${cfg.mcVersion} (${cfg.build || ''})`);
   // Java ggf. neu bestimmen

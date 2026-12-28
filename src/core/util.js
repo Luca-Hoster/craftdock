@@ -55,7 +55,7 @@ async function download(url, dest, { onProgress, sha256, sha1, sha512, headers =
   let last = 0;
   const algo = sha256 ? 'sha256' : sha512 ? 'sha512' : sha1 ? 'sha1' : null;
   const hash = algo ? crypto.createHash(algo) : null;
-  const tmp = dest + '.part';
+  const tmp = `${dest}.${id(4)}.part`; // eigener Name: zwei gleichzeitige Downloads stören sich nicht (1.10.0)
   const counter = new Transform({
     transform(chunk, _e, cb) {
       done += chunk.length;
@@ -143,6 +143,21 @@ function safeJoin(root, rel = '') {
   return full;
 }
 
+// Version, Build und Java-Version landen in Ordner- und Dateinamen. Deshalb nur harmlose Zeichen und nie „..“ (1.10.0)
+const badInput = (msg) => Object.assign(new Error(msg), { status: 400 });
+function cleanVersion(v, what = 'Version') {
+  if (v === undefined || v === null || v === '') return v;
+  if (typeof v !== 'string' && typeof v !== 'number') throw badInput(`Ungültige Angabe: ${what}`);
+  if (!/^[A-Za-z0-9][\w.+ -]{0,79}$/.test(String(v)) || String(v).includes('..')) throw badInput(`Ungültige Angabe: ${what}`);
+  return v;
+}
+function cleanJavaMajor(v) {
+  if (!v) return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 8 || n > 99) throw badInput('Ungültige Java-Version');
+  return n;
+}
+
 // Filter für tar beim Entpacken fremder Archive (Dateimanager, Backups, Import): nur normale Dateien und Ordner – keine
 // Hard-/Symlinks oder Gerätedateien, über die ein präpariertes Archiv aus dem Zielordner ausbrechen könnte.
 const TAR_PLAIN = new Set(['File', 'OldFile', 'ContiguousFile', 'Directory']);
@@ -183,4 +198,4 @@ function checkJvmArgs(v) {
   if (bad) throw new HttpError(403, `Diese Java-Option ist aus Sicherheitsgründen nur für Admins erlaubt: ${bad.slice(0, 60)}`);
   return s;
 }
-module.exports = { checkJvmArgs, isBindIp, cleanBindIp, UA, id, token, sleep, fetchJson, download, hashFile, portFree, dirSize, safeJoin, tarPlainOnly, cmpVersion, HttpError };
+module.exports = { cleanVersion, cleanJavaMajor, checkJvmArgs, isBindIp, cleanBindIp, UA, id, token, sleep, fetchJson, download, hashFile, portFree, dirSize, safeJoin, tarPlainOnly, cmpVersion, HttpError };

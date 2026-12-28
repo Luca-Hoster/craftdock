@@ -31,9 +31,19 @@ export function serverAddress(s) {
   return `${host}${s.port === 25565 ? '' : ':' + s.port}`;
 }
 
+// Logos der Server-Software (1.10.0) liegen fest in web/img/software – nichts wird von fremden Servern geladen.
+// light = dunkles Logo auf heller Kachel, fill = Logo bringt eigenen Hintergrund mit, solid = weißes Zeichen auf Farbfläche, sonst farbiges Logo auf zarter Tönung.
+// Quellen und Rechte: web/img/software/QUELLEN.md
+const SOFT_LOGO = {
+  vanilla: 'vanilla.svg', paper: 'paper.svg', purpur: 'purpur.svg', leaf: 'leaf.webp', spigot: ['spigot.webp', 'light'], fabric: 'fabric.webp', quilt: 'quilt.svg', mohist: ['mohist.webp', 'light'],
+  forge: ['forge.webp', 'fill'], neoforge: ['neoforge.webp', 'fill'], arclight: ['arclight.webp', 'fill'], sponge: ['sponge.svg', 'fill'],
+  folia: ['folia.svg', 'solid'], velocity: ['velocity.svg', 'solid'], waterfall: ['waterfall.svg', 'solid'], bungeecord: ['bungeecord.svg', 'solid'], custom: ['custom.svg', 'solid'],
+};
 export function loaderLogo(l, size = 32) {
-  const label = { vanilla: 'V', paper: 'P', purpur: 'Pu', folia: 'Fo', leaf: 'L', spigot: 'S', fabric: 'Fa', quilt: 'Q', forge: 'F', neoforge: 'N', mohist: 'M', arclight: 'A', sponge: 'Sp', velocity: 'Ve', waterfall: 'W', bungeecord: 'B', custom: 'J' }[l.id] || l.name[0];
-  return h('div.loader-logo', { style: { background: `linear-gradient(145deg, ${l.color}, color-mix(in srgb, ${l.color} 60%, black))`, width: size + 'px', height: size + 'px', fontSize: size * 0.4 + 'px' } }, label);
+  const [file, kind] = [].concat(SOFT_LOGO[l.id] || []);
+  const el = h('div.loader-logo' + (kind ? '.' + kind : '') + (file ? '' : '.solid'), { style: { width: size + 'px', height: size + 'px', fontSize: size * 0.4 + 'px' } }, file ? h('img', { src: '/img/software/' + file, alt: '', draggable: false }) : document.createTextNode(l.name[0]));
+  el.style.setProperty('--lc', l.color);
+  return el;
 }
 
 export function tpsText(t) { return t == null ? '–' : num(t, 1); }

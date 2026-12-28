@@ -19,6 +19,7 @@ export function h(sel, attrs, ...children) {
     else if (k === 'rawHtml') el.innerHTML = v; // ohne Übersetzung (Konsole, Mod-Beschreibungen, Grafiken)
     else if (k === 'class') el.className += ' ' + v;
     else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (k === 'value' && el.localName === 'textarea') el.value = v; // als Attribut hätte es keine Wirkung (1.10.0)
     else if (k in el && typeof v !== 'string' && k !== 'list') el[k] = v;
     else if (v === true) el.setAttribute(k, '');
     else el.setAttribute(k, T_ATTRS.has(k) && typeof v === 'string' ? t(v) : v);
@@ -115,7 +116,7 @@ export function sheet({ title, subtitle, body, foot, size = '', onClose, dismiss
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay && dismissable) close(); });
   document.body.append(overlay);
   openSheets.push(api);
-  setTimeout(() => { const f = el.querySelector('[autofocus], input:not([type=hidden]):not([disabled]), textarea'); f && f.focus(); }, 60);
+  setTimeout(() => { const f = el.querySelector('[autofocus], input:not([type=hidden]):not([disabled]), textarea'); if (f) f.focus(); else if (!el.contains(document.activeElement)) { el.tabIndex = -1; el.focus({ preventScroll: true }); } }, 60); // ohne Eingabefeld: Fenster selbst, damit Tab/Enter nicht dahinter landen
   return api;
 }
 document.addEventListener('keydown', (e) => {
