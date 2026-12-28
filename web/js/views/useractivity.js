@@ -1,10 +1,11 @@
 // Aktivität der Benutzer (1.10.0): wer war wann aktiv, was wurde am meisten genutzt. Grundlage ist das Aktivitätsprotokoll.
-// Der Server schickt nur kompakte Zeilen [Zeit, Benutzer, Bereich, Server]; gezählt wird hier – in der Zeitzone des Betrachters,
+// Der Server schickt nur kompakte Zeilen [Zeit, Benutzer, Bereich, Server]; gezählt wird hier – in der Zeitzone des Panels,
 // und Zeitraum/Benutzer lassen sich ohne neue Abfrage weich umschalten. Namen sind immer reine Textknoten (nie übersetzen).
 import { api } from '../api.js';
 import { S } from '../state.js';
 import { h, ic, mount, avatar, ago, segmented, select, countTo, num } from '../ui.js';
 import { t, locale } from '../i18n.js';
+import { fmt, fmtDay, local, dayNo, dayTs } from '../zone.js';
 
 // Reihenfolge = src/web/routes-panel.js (ACTIVITY_AREAS)
 const AREAS = [
@@ -15,9 +16,8 @@ const LOGIN = 0;
 const DAY = 864e5;
 const text = (s) => document.createTextNode(String(s));
 const actions = (n) => (n === 1 ? t('1 Aktion') : t(`${num(n)} Aktionen`));
-const dayStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
 // Tage per Kalender statt per 24 Stunden: an Zeitumstellungen hat ein Tag 23 oder 25 Stunden
-const daysBack = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d.getTime(); };
+const daysBack = (n) => dayNo(Date.now()) - n;
 const niceMax = (v) => { if (v <= 4) return 4; const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 4, 6, 8, 10].map((x) => x * p).find((x) => x >= v); };
 
 export async function userActivity(users) {
@@ -98,7 +98,7 @@ export async function userActivity(users) {
   hover(heat, (e) => { const c = document.elementFromPoint(e.clientX, e.clientY); return c && c.info ? c : null; },
     (c) => tipBody(`${wd(c.info.d)}, ${String(c.info.x).padStart(2, '0')}:00–${String((c.info.x + 1) % 24).padStart(2, '0')}:00`, actions(c.info.n)));
   hover(bars, (e) => { const r = bars.getBoundingClientRect(); return bars.children[Math.max(0, Math.min(bars.children.length - 1, Math.floor(((e.clientX - r.left) / r.width) * bars.children.length)))]; },
-    (c) => tipBody(new Date(c.info.t).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'long' }), actions(c.info.n)));
+    (c) => tipBody(fmtDay(c.info.t, { weekday: 'short', day: 'numeric', month: 'long' }), actions(c.info.n)));
 
   // Balkenliste: Zeilen bleiben erhalten, damit Balken und Zahlen beim Umschalten weich wandern
   function barList(box, rows, emptyText) {
@@ -131,7 +131,7 @@ export async function userActivity(users) {
   };
 
   function draw() {
-    const from = daysBack(days - 1);
+    const from = dayTs(daysBack(days - 1));
     const rows = data.rows.filter((r) => r[0] >= from && (!who || data.users[r[1]] === who));
     const acts = rows.filter((r) => r[2] !== LOGIN);
     // je Tag
@@ -139,8 +139,8 @@ export async function userActivity(users) {
     const at = new Map(list.map((d) => [d.t, d]));
     const hours = new Array(168).fill(0);
     for (const [ts] of acts) {
-      const d = at.get(dayStart(ts)); if (d) d.n++;
-      const x = new Date(ts); hours[((x.getDay() + 6) % 7) * 24 + x.getHours()]++;
+      const d = at.get(dayNo(ts)); if (d) d.n++;
+      const x = local(ts); hours[((x.getUTCDay() + 6) % 7) * 24 + x.getUTCHours()]++;
     }
     const max = niceMax(Math.max(...list.map((d) => d.n)));
     if (bars.children.length !== days) mount(bars, list.map((_, i) => h('div.ua-bar', {}, h('i', { style: { height: '0%', transitionDelay: (i / days) * 420 + 'ms' } }))));
@@ -150,7 +150,7 @@ export async function userActivity(users) {
     mount(yAxis, [max, max / 2, 0].map((v) => h('span', {}, text(num(v)))));
     const ticks = days === 7 ? [0, 1, 2, 3, 4, 5, 6] : [0, Math.round((days - 1) / 3), Math.round(((days - 1) * 2) / 3), days - 1];
     mount(xAxis, ticks.map((i) => h('span', { style: { left: ((i + 0.5) / days) * 100 + '%' }, class: days > 7 && !i ? 'first' : days > 7 && i === days - 1 ? 'last' : '' },
-      text(new Date(list[i].t).toLocaleDateString(locale(), days === 7 ? { weekday: 'short' } : { day: 'numeric', month: 'short' })))));
+      text(fmtDay(list[i].t, days === 7 ? { weekday: 'short' } : { day: 'numeric', month: 'short' })))));
     // Bereiche
     const per = AREAS.map(() => 0);
     for (const r of acts) per[r[2]]++;
@@ -170,7 +170,7 @@ export async function userActivity(users) {
     }
     // Kennzahlen
     mount(T.total.label, t('Aktionen')); mount(T.logins.label, t('Anmeldungen')); mount(T.top.label, t('Am meisten genutzt'));
-    const kept = Math.max(1, Math.min(days, Math.round((dayStart(Date.now()) - dayStart(data.since)) / 864e5) + 1)); // nur Tage, für die es Daten gibt
+    const kept = Math.max(1, Math.min(days, dayNo(Date.now()) - dayNo(data.since) + 1)); // nur Tage, für die es Daten gibt
     mount(T.total.sub, t(`Ø ${(acts.length / kept).toLocaleString(locale(), { maximumFractionDigits: 1 })} pro Tag`));
     const activeDays = list.filter((d) => d.n).length;
     const activeUsers = new Set(rows.map((r) => r[1])).size;
@@ -181,7 +181,7 @@ export async function userActivity(users) {
     mount(T.top.value, areas.length ? t(areas[0].label) : '–');
     mount(T.top.sub, areas.length ? t(`${Math.round((areas[0].n / acts.length) * 100)} % der Aktionen`) : '');
     // Reicht das Protokoll nicht so weit zurück, steht das dabei – leere Tage wären sonst irreführend
-    mount(note, data.since > from ? t(`Aufgezeichnet seit ${new Date(data.since).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })} – davor liegen keine Daten vor.`) : '');
+    mount(note, data.since > from ? t(`Aufgezeichnet seit ${fmt(data.since, { day: 'numeric', month: 'long', year: 'numeric' })} – davor liegen keine Daten vor.`) : '');
 
     start(parts[0], () => {
       countTo(T.total.value, acts.length); countTo(T.active.value, who ? activeDays : activeUsers); countTo(T.logins.value, rows.length - acts.length);

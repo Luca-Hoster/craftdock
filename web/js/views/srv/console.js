@@ -1,4 +1,5 @@
-import { locale, t } from '../../i18n.js';
+import { t } from '../../i18n.js';
+import { fmt } from '../../zone.js';
 import { api, live } from '../../api.js';
 import { S } from '../../state.js';
 import { h, ic, mount, toastError, sheet, bytes, dateTime, menu, copyText, debounce, busy } from '../../ui.js';
@@ -73,7 +74,7 @@ export default async function consoleTab(ctx) {
       const re = new RegExp('(' + opt.filter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(?![^<]*>)', 'gi');
       html = html.replace(re, '<mark>$1</mark>');
     }
-    const d = h('div.ln.' + classify(e).split(' ').join('.'), { rawHtml: (opt.ts && e.t ? `<span class="ts">${new Date(e.t).toLocaleTimeString(locale())}</span>` : '') + html });
+    const d = h('div.ln.' + classify(e).split(' ').join('.'), { rawHtml: (opt.ts && e.t ? `<span class="ts">${fmt(e.t)}</span>` : '') + html });
     return d;
   };
   const visible = (e) => !opt.filter || stripAnsi(e.line).toLowerCase().includes(opt.filter.toLowerCase());

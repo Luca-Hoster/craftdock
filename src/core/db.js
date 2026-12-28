@@ -10,6 +10,7 @@ const DEFAULTS = {
     panelName: 'CraftDock',
     setupDone: false,
     publicUrl: '',
+    timezone: '', // leer = wie das Betriebssystem
     versionRefreshMinutes: 30,
     autoPrefetch: true,
     webhooks: [],

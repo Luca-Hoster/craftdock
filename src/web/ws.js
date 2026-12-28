@@ -66,6 +66,7 @@ function attach(server) {
   bus.on('console', (sid, entry) => each((ws) => ws.topics.has('console:' + sid) && auth.has(ws.user, 'console.read', sid), { type: 'console', sid, entry }));
   bus.on('task', (sid, task) => each((ws) => canView(ws, sid), { type: 'task', sid, task }));
   bus.on('serverEvent', (sid, e) => each((ws) => canView(ws, sid) && (ws.topics.has('server:' + sid) || ['crash', 'online', 'join', 'leave', 'installed', 'installFailed', 'backup', 'backupFailed'].includes(e.type)), { type: 'event', sid, e }));
+  bus.on('timezone', () => each(() => true, { type: 'timezone' }));
   bus.on('servers', () => each(() => true, { type: 'servers' }));
   // Benutzer & Einladungen geändert -> offene Benutzer-Seiten laden neu (1.6.0)
   bus.on('users', () => each((ws) => auth.has(ws.user, 'users.manage'), { type: 'users' }));

@@ -45,7 +45,7 @@ Fertig – am Ende erscheint ein Einrichtungslink für den Browser. Details und 
   Client-Mods, die Server abstürzen lassen, werden erkannt und lassen sich umkehrbar deaktivieren.
 - **Backups** im laufenden Betrieb, Wiederherstellung mit Sicherheits-Backup, Time-Machine-artige
   Aufbewahrung, globales Speicherbudget und Speicher-Prognose („reicht noch ca. X Tage“).
-- **Zeitpläne:** Neustart mit Countdown im Spiel, Backups, Befehle, Nachrichten (Uhrzeit, Intervall, Cron).
+- **Zeitpläne:** Neustart mit Countdown im Spiel, Backups, Befehle, Nachrichten (Uhrzeit, Intervall, Cron) – in der Zeitzone, die du einstellst.
 - **Crash-Doktor** mit Ein-Klick-Lösungen und automatischem Neustart nach Abstürzen.
 - **Schlafmodus:** Der Server schläft, wenn niemand online ist, und wacht auf, wenn sich jemand verbindet.
 - **Benutzer & Rechte:** Einladungslinks, Rollen, Rechte pro Server, 2FA, API-Schlüssel nur für ausgewählte Server, Live-Ansicht, was Programme damit machen, Aktivitätsprotokoll.

@@ -46,7 +46,7 @@ That's it – at the end you get a setup link for your browser. Details and opti
   Client-only mods that crash servers are detected and can be disabled reversibly.
 - **Backups** while the server is running, restore with safety backup, Time-Machine-style retention,
   global storage budget and a storage forecast ("enough space for about X days").
-- **Schedules:** restart with in-game countdown, backups, commands, messages (time, interval or cron).
+- **Schedules:** restart with in-game countdown, backups, commands, messages (time, interval or cron) – in the time zone you choose.
 - **Crash Doctor** with one-click fixes and automatic restart after crashes.
 - **Sleep mode:** the server sleeps when nobody is online and wakes up when a player connects.
 - **Users & permissions:** invitation links, roles, per-server permissions, 2FA, API keys limited to the servers you choose, a live view of what programs do with them, activity log.

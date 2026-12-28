@@ -6,38 +6,39 @@ const bus = require('../core/bus');
 const { id, sleep } = require('../core/util');
 
 // ---------- Cron (5 Felder: min h dom mon dow) ----------
+const BAD = 'Ungültiger Cron-Ausdruck';
 function parseField(f, min, max) {
   const out = new Set();
   for (const part of f.split(',')) {
-    let [range, step] = part.split('/');
-    step = step ? Number(step) : 1;
-    let lo = min, hi = max;
-    if (range !== '*') {
-      const [a, b] = range.split('-').map(Number);
-      lo = a; hi = b !== undefined ? b : (part.includes('/') ? max : a);
-    }
-    if ([lo, hi, step].some((x) => Number.isNaN(x))) throw new Error('Ungültiger Cron-Ausdruck');
+    // Streng prüfen: Eine Schrittweite 0 wäre eine Endlosschleife (1.12.0)
+    const m = /^(?:\*|(\d{1,2})(?:-(\d{1,2}))?)(?:\/(\d{1,3}))?$/.exec(part);
+    if (!m) throw new Error(BAD);
+    const step = m[3] ? Number(m[3]) : 1;
+    const lo = m[1] ? Number(m[1]) : min;
+    const hi = m[2] ? Number(m[2]) : m[1] && !m[3] ? lo : max;
+    if (step < 1 || lo < min || hi > max || lo > hi) throw new Error(BAD);
     for (let i = lo; i <= hi; i += step) out.add(i);
   }
   return out;
 }
 function parseCron(expr) {
-  const f = String(expr).trim().split(/\s+/);
+  const f = String(expr).slice(0, 500).trim().split(/\s+/);
   if (f.length !== 5) throw new Error('Cron braucht 5 Felder: Minute Stunde Tag Monat Wochentag');
   return { m: parseField(f[0], 0, 59), h: parseField(f[1], 0, 23), dom: parseField(f[2], 1, 31), mon: parseField(f[3], 1, 12), dow: parseField(f[4], 0, 7), domStar: f[2] === '*', dowStar: f[4] === '*' };
 }
-function cronMatch(c, d) {
-  const dow = d.getDay();
-  const domOk = c.dom.has(d.getDate()), dowOk = c.dow.has(dow) || (dow === 0 && c.dow.has(7));
-  const dayOk = c.domStar || c.dowStar ? domOk && dowOk : domOk || dowOk;
-  return c.m.has(d.getMinutes()) && c.h.has(d.getHours()) && c.mon.has(d.getMonth() + 1) && dayOk;
+// w = Ortszeit in den UTC-Feldern eines Datums (siehe wall)
+function dayMatch(c, w) {
+  const dow = w.getUTCDay();
+  const domOk = c.dom.has(w.getUTCDate()), dowOk = c.dow.has(dow) || (dow === 0 && c.dow.has(7));
+  return c.mon.has(w.getUTCMonth() + 1) && (c.domStar || c.dowStar ? domOk && dowOk : domOk || dowOk);
 }
+const timeMatch = (c, w) => c.h.has(w.getUTCHours()) && c.m.has(w.getUTCMinutes());
+const wall = (t) => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()); };
 function toCron(trigger) {
   if (trigger.type === 'cron') return trigger.expr;
   if (trigger.type === 'daily') {
     const days = trigger.days && trigger.days.length && trigger.days.length < 7 ? trigger.days.join(',') : '*';
     const times = (trigger.times || ['04:00']).map((t) => t.split(':').map(Number));
-    const mins = [...new Set(times.map((t) => t[1]))];
     // Mehrere Zeiten mit unterschiedlichen Minuten -> mehrere Ausdrücke
     return times.map(([h, m]) => `${m} ${h} * * ${days}`).join('|');
   }
@@ -45,19 +46,36 @@ function toCron(trigger) {
 }
 function nextRun(s, from = Date.now()) {
   if (s.trigger.type === 'interval') {
-    const iv = Math.max(1, Number(s.trigger.minutes) || 60) * 60e3;
+    const iv = Math.min(525600, Math.max(1, Number(s.trigger.minutes) || 60)) * 60e3;
     return (s.lastRun || s.createdAt || from) + iv;
   }
   const exprs = toCron(s.trigger).split('|').map(parseCron);
-  const d = new Date(from);
-  d.setSeconds(0, 0);
-  d.setMinutes(d.getMinutes() + 1);
-  for (let i = 0; i < 60 * 24 * 370; i++) {
-    if (exprs.some((c) => cronMatch(c, d))) return d.getTime();
-    d.setMinutes(d.getMinutes() + 1);
+  // In echter Zeit vorwärts gehen: Das Ergebnis liegt immer nach „from“, auch in der doppelten Stunde im Herbst
+  const MIN = 60e3, end = from + 366 * 8 * 864e5; // 8 Jahre: auch der 29. Februar findet sich
+  let t = Math.floor(from / MIN) * MIN + MIN;
+  while (t < end) {
+    const w = wall(t), wd = new Date(w);
+    // Frühjahr: Eine Uhrzeit, die es heute nicht gibt (02:30), wird direkt nach der Umstellung nachgeholt
+    for (let x = wall(t - MIN) + MIN; x < w; x += MIN) {
+      const xd = new Date(x);
+      if (exprs.some((c) => c.h.size < 24 && dayMatch(c, xd) && timeMatch(c, xd))) return t;
+    }
+    const today = exprs.filter((c) => dayMatch(c, wd));
+    if (!today.length) {
+      const next = new Date(wd.getUTCFullYear(), wd.getUTCMonth(), wd.getUTCDate() + 1).getTime();
+      t = next > t ? next : t + MIN;
+      continue;
+    }
+    if (!today.some((c) => c.h.has(wd.getUTCHours()))) { t += (60 - wd.getUTCMinutes()) * MIN; continue; }
+    // Herbst: Eine feste Uhrzeit, die es zweimal gibt, zählt nur beim ersten Mal
+    const again = new Date(wd.getUTCFullYear(), wd.getUTCMonth(), wd.getUTCDate(), wd.getUTCHours(), wd.getUTCMinutes()).getTime() !== t;
+    if (today.some((c) => timeMatch(c, wd) && !(again && c.h.size < 24))) return t;
+    t += MIN;
   }
   return null;
 }
+// Alte, inzwischen ungültige Ausdrücke dürfen den Takt nicht stören
+function plan(s) { try { return nextRun(s); } catch { return null; } }
 
 // ---------- Aktionen ----------
 const COUNTDOWN = [[300, '5 Minuten'], [60, '1 Minute'], [30, '30 Sekunden'], [10, '10 Sekunden'], [5, '5'], [4, '4'], [3, '3'], [2, '2'], [1, '1']];
@@ -113,7 +131,7 @@ async function run(s, manual = false) {
   } catch (e) {
     s.lastResult = 'Fehler: ' + e.message;
   } finally {
-    s.nextRun = nextRun(s);
+    s.nextRun = plan(s);
     db.save();
     bus.emit('schedules', s.serverId);
   }
@@ -123,13 +141,20 @@ function validate(body) {
   const t = body.trigger || {};
   if (!['interval', 'daily', 'cron'].includes(t.type)) throw new Error('Ungültiger Auslöser');
   if (t.type === 'cron') parseCron(t.expr);
-  if (t.type === 'daily') for (const x of t.times || []) if (!/^\d{1,2}:\d{2}$/.test(x)) throw new Error('Uhrzeit im Format HH:MM');
+  if (t.type === 'daily') {
+    const times = t.times ?? ['04:00'], days = t.days ?? [];
+    if (!Array.isArray(times) || !times.length || times.length > 100 || !times.every((x) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(x))) throw new Error('Uhrzeit im Format HH:MM');
+    if (!Array.isArray(days) || !days.every((x) => /^[0-7]$/.test(x))) throw new Error('Ungültiger Auslöser');
+  }
   const a = body.action || {};
   if (!['restart', 'start', 'stop', 'backup', 'command', 'broadcast'].includes(a.type)) throw new Error('Ungültige Aktion');
 }
 
+const MAX = 100;
 function upsert(serverId, body, existing) {
   validate(body);
+  if (!existing && db.data.schedules.filter((x) => x.serverId === serverId).length >= MAX) throw new Error(`Höchstens ${MAX} Zeitpläne je Server`);
+  if (body.enabled !== false && !nextRun({ trigger: body.trigger })) throw new Error('Dieser Zeitplan würde nie ausgeführt');
   const s = existing || { id: id(4), serverId, createdAt: Date.now() };
   Object.assign(s, {
     name: String(body.name || '').slice(0, 60), enabled: body.enabled !== false, trigger: body.trigger, action: body.action,
@@ -146,13 +171,20 @@ function tick() {
   const now = Date.now();
   for (const s of db.data.schedules) {
     if (!s.enabled || runningNow.has(s.id)) continue;
-    if (!s.nextRun) s.nextRun = nextRun(s);
+    if (!s.nextRun) s.nextRun = plan(s);
     if (s.nextRun && s.nextRun <= now) {
       runningNow.add(s.id);
       run(s).finally(() => runningNow.delete(s.id));
     }
   }
 }
+// Zeitzone geändert: Uhrzeiten neu ausrechnen. Intervalle hängen nicht daran, gerade fällige Läufe bleiben stehen
+function replan() {
+  const now = Date.now();
+  for (const s of db.data.schedules) if (s.trigger && s.trigger.type !== 'interval' && !(s.enabled && s.nextRun && s.nextRun <= now)) s.nextRun = plan(s);
+  db.save();
+  for (const sid of new Set(db.data.schedules.map((s) => s.serverId))) bus.emit('schedules', sid);
+}
 function start() { setInterval(tick, 15e3).unref(); }
 
-module.exports = { start, run, upsert, nextRun, parseCron };
+module.exports = { start, run, replan, upsert, nextRun, parseCron };

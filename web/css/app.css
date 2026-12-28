@@ -1490,3 +1490,63 @@ input[type=file].input::file-selector-button { font: inherit; font-weight: 570; 
 .ob-list label.setting { display: flex; }
 /* Schlüssel-Fenster am Handy: größere Tippflächen */
 @media (max-width: 720px) { .ak-form .segmented button { height: 34px; } .ak-form .check { min-height: 34px; } }
+
+/* Zeitzone (1.12.0): Karte mit laufender Uhr und Ortssuche */
+.tz-card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--radius-lg); background: var(--card); box-shadow: var(--shadow-sm); }
+.tz-what { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.tz-title { font-size: 16px; line-height: 1.25; overflow-wrap: break-word; hyphens: auto; }
+.tz-time { font-size: 26px; letter-spacing: -0.5px; white-space: nowrap; }
+.tz-card .btn { flex: none; }
+.tz-face { display: block; flex: none; }
+.tz-face svg { width: 100%; height: 100%; display: block; fill: none; stroke: var(--text); stroke-linecap: round; }
+.tz-face svg > circle:first-child { fill: color-mix(in srgb, #f3c969 24%, var(--card)); stroke: color-mix(in srgb, #d9a63a 55%, var(--card)); stroke-width: 1.5; }
+.tz-face .tick { stroke: var(--text-3); stroke-width: 1.6; }
+.tz-face .dot { fill: var(--accent); stroke: none; }
+.tz-face.night svg { stroke: #dfe7ee; }
+.tz-face.night svg > circle:first-child { fill: #1b2a3a; stroke: #35506b; }
+.tz-face.night .tick { stroke: #7f95aa; }
+.tz-sheet .sheet-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-bottom: 0; }
+.tz-pick { display: flex; flex-direction: column; min-height: 0; height: min(560px, 68vh); }
+.tz-search { position: relative; flex: none; }
+.tz-search svg { position: absolute; left: 13px; top: 50%; width: 17px; height: 17px; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.tz-search .input { width: 100%; padding-left: 40px; padding-right: 10px; }
+.tz-search .input:not(:placeholder-shown) { padding-right: 42px; }
+.tz-clear, .tz-close { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: 10px; background: none; color: var(--text-2); cursor: pointer; }
+.tz-clear[hidden] { display: none; }
+.tz-clear:hover, .tz-close:hover { background: var(--hover); color: var(--text); }
+.tz-search .tz-clear { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
+.tz-search .tz-clear svg { position: static; transform: none; width: 15px; height: 15px; }
+.tz-close { margin: -4px -8px 0 0; }
+.tz-close svg { width: 18px; height: 18px; }
+.tz-search .input::-webkit-search-cancel-button { display: none; }
+.tz-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 8px -8px 0; padding: 0 8px 16px; }
+.tz-label { font-size: 12px; font-weight: 600; color: var(--text-2); padding: 10px 10px 4px; }
+.tz-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px 10px; min-height: 54px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 58px; }
+.tz-row:hover { background: var(--hover); }
+.tz-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tz-row.on { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.tz-row .tz-what b { line-height: 1.25; hyphens: auto; overflow-wrap: break-word; }
+.tz-right { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.tz-check { flex: none; width: 18px; color: var(--accent-text); }
+.tz-check svg { width: 18px; height: 18px; display: block; }
+.tz-check.go { color: var(--text-3); }
+.tz-back { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 10px 0 6px; border: 0; border-radius: 8px; background: none; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; }
+.tz-back:hover { background: var(--hover); }
+.tz-back svg { width: 16px; height: 16px; }
+.tz-none { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 48px 16px; text-align: center; }
+.tz-none > svg { width: 26px; height: 26px; color: var(--text-3); }
+@media (max-width: 560px) {
+  .tz-card { flex-wrap: wrap; }
+  .tz-card { gap: 12px 10px; }
+  .tz-card .tz-face { width: 44px !important; height: 44px !important; }
+  .tz-what { flex-basis: calc(100% - 60px); }
+  .tz-row .tz-what { flex-basis: 0; }
+  .tz-card .tz-time { font-size: 22px; min-width: 60px; }
+  .tz-card .btn { flex: 1 1 0; min-height: 40px; justify-content: center; }
+  .tz-check:empty { display: none; }
+  .tz-search .input { font-size: 16px; }
+  .tz-hint { flex-wrap: wrap; }
+  .tz-hint .grow { flex: 1 1 0; min-width: 0; }
+  .tz-hint .btn { flex: 1 0 100%; min-height: 40px; justify-content: center; }
+  .tz-pick { height: min(620px, 74vh); height: min(620px, 74dvh); }
+}

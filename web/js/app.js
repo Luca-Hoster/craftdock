@@ -205,6 +205,7 @@ function buildShell() {
   S.on('layout', renderNav);
   // Eigene Rechte geändert: Seitenleiste + aktuelle Seite neu aufbauen (fehlt ein Recht, zeigt die Seite das sofort)
   S.on('me', () => { renderNav(); current.key = Symbol('me'); current.update = null; if (!hasUnsaved()) route({ keep: true }); }); // Eingaben nicht wegwerfen (1.10.0)
+  S.on('zone', () => { current.key = Symbol('zone'); current.update = null; if (!hasUnsaved()) route({ keep: true }); });
   S.on('server', renderNav);
   S.on('notifications', () => { const d = bell.querySelector('.dot'); if (S.unread && !d) bell.append(h('span.dot')); if (!S.unread && d) d.remove(); });
   S.emit('notifications');

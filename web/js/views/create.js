@@ -3,6 +3,7 @@ import { S } from '../state.js';
 import { h, ic, mount, sheet, toast, toastError, slider, toggle, select, segmented, bytes, num, spinner, progress, successCheck, busy, debounce, ago, checkbox, dateStr, extImg, t } from '../ui.js';
 import { ansiToHtml } from '../ansi.js';
 import { go } from '../app.js';
+import { fmt } from '../zone.js';
 import { loaderLogo } from './common.js';
 
 const CATS = [
@@ -437,7 +438,7 @@ export async function openCreate() {
       const late = e.seq < last; // nachgeladene Zeile nach einer Unterbrechung: an die richtige Stelle setzen
       last = Math.max(last, e.seq);
       const el = h('div.ln.' + e.kind, { rawHtml: ansiToHtml(e.kind === 'panel' ? t(e.line) : e.line) });
-      if (e.t) el.prepend(h('span.ts', {}, raw(new Date(e.t).toLocaleTimeString('de-DE'))));
+      if (e.t) el.prepend(h('span.ts', {}, raw(fmt(e.t))));
       const down = log.scrollHeight - log.scrollTop - log.clientHeight < 40; // wer hochscrollt, wird nicht weggerissen
       el.seq = e.seq;
       const next = late ? [...log.children].find((x) => x.seq > e.seq) : null;

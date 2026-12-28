@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { t, getLang, locale } from './i18n.js';
+import { fmt } from './zone.js';
 export { t };
 // Texte in diesen Attributen werden übersetzt (1.7.0)
 const T_ATTRS = new Set(['title', 'placeholder', 'aria-label', 'label', 'alt']);
@@ -57,7 +58,7 @@ export function duration(ms, short = false) {
   const d = Math.floor(s / 86400), hr = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   const en = getLang() === 'en';
   if (d) return short ? `${d}${en ? 'd' : 'T'} ${hr}h` : en ? `${d} d ${hr} h` : `${d} T ${hr} Std`;
-  if (hr) return short ? `${hr}h ${m}m` : en ? `${hr} h ${m} min` : `${hr} Std ${m} Min`;
+  if (hr) return short ? `${hr}h ${m}m` : `${hr} ${en ? 'h' : 'Std'}${m ? ` ${m} ${en ? 'min' : 'Min'}` : ''}`;
   if (m) return short ? `${m}m ${sec}s` : `${m} ${en ? 'min' : 'Min'} ${sec ? sec + ' s' : ''}`.trim();
   return `${sec} s`;
 }
@@ -71,9 +72,9 @@ export function ago(t) {
   if (v) return en ? `${v[0]} ${v[2]} ago` : `vor ${v[0]} ${v[1]}`;
   return dateStr(t);
 }
-export const dateStr = (t) => new Date(t).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
-export const dateTime = (t) => new Date(t).toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
-export const timeStr = (t, sec = false) => new Date(t).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: sec ? '2-digit' : undefined });
+export const dateStr = (t) => fmt(t, { day: '2-digit', month: '2-digit', year: 'numeric' });
+export const dateTime = (t) => fmt(t, { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+export const timeStr = (t, sec = false) => fmt(t, { hour: '2-digit', minute: '2-digit', second: sec ? '2-digit' : undefined });
 export function debounce(fn, ms = 250) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
 // ---------- Toasts ----------

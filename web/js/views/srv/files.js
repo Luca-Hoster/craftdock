@@ -1,4 +1,5 @@
-import { locale, t } from '../../i18n.js';
+import { t } from '../../i18n.js';
+import { fmt } from '../../zone.js';
 import { api } from '../../api.js';
 import { S } from '../../state.js';
 import { h, ic, mount, bytes, dateTime, ago, toastError, toast, menu, ask, confirm, sheet, progress, busy, debounce, empty, spinner } from '../../ui.js';
@@ -332,7 +333,7 @@ export default async function filesTab(ctx) {
           const r = await api.put(`/servers/${sid}/files/write?path=${encodeURIComponent(p)}${force ? '&force=1' : ''}`, { content: editor.value, mtime: force ? undefined : mtime });
           mtime = r.mtime;
           editor.markSaved();
-          info.textContent = t('Gespeichert') + ' ' + new Date().toLocaleTimeString(locale());
+          info.textContent = t('Gespeichert') + ' ' + fmt(Date.now());
           toast('Gespeichert', p.split('/').pop() + (ctx.server().state === 'online' ? ' – ggf. Neustart/Reload nötig' : ''), 'success', 2200);
           return true;
         } catch (e) {

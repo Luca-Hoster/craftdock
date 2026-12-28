@@ -248,17 +248,39 @@ r.delete('/invites/:iid', requirePerm('users.manage'), A(async (req) => {
 }));
 
 // ---------- Einstellungen ----------
+const tz = require('../core/timezone');
+const ZONE_HINT = 'Neue Zeitzone – im Log dieses Servers gilt sie erst nach einem Neustart.';
+function setTimezone(v) {
+  const z = tz.clean(v);
+  if (z === null) throw new HttpError(400, 'Diese Zeitzone gibt es nicht');
+  const before = tz.current();
+  if (z === before) return null;
+  db.data.settings.timezone = z;
+  tz.apply();
+  require('../mc/scheduler').replan();
+  for (const inst of require('../mc/manager').instances.values()) {
+    // Nur Server, die gerade laufen; andere Hinweise bleiben stehen, zurückgestellt = Hinweis weg
+    const old = !!inst.proc && inst.zone !== tz.effective();
+    if (old && !inst.cfg.needsRestart) inst.cfg.needsRestart = ZONE_HINT;
+    if (!old && inst.cfg.needsRestart === ZONE_HINT) inst.cfg.needsRestart = null;
+  }
+  const bus = require('../core/bus');
+  bus.emit('timezone');
+  bus.emit('servers');
+  return `${before || tz.SYSTEM} → ${tz.effective()}`;
+}
 function publicSettings(user) {
   const s = db.data.settings;
   // Webhook-URLs sind Geheimnisse (Discord-Token in der URL) – nur für Panel-Einstellungen sichtbar
   const hooks = (s.webhooks || []).map((w) => (user && auth.has(user, 'panel.settings') ? w : { ...w, url: '' }));
-  return { panelName: s.panelName, lang: s.lang || 'de', publicUrl: s.publicUrl, versionRefreshMinutes: s.versionRefreshMinutes, autoPrefetch: s.autoPrefetch, defaultBindIp: s.defaultBindIp, safetyBackups: s.safetyBackups !== false, webhooks: hooks, storage: storage.settings(), webhookEvents: Object.fromEntries(Object.entries(webhooks.EVENTS).map(([k, v]) => [k, v.label])) };
+  return { panelName: s.panelName, lang: s.lang || 'de', publicUrl: s.publicUrl, timezone: tz.current(), systemTimezone: tz.SYSTEM, now: Date.now(), versionRefreshMinutes: s.versionRefreshMinutes, autoPrefetch: s.autoPrefetch, defaultBindIp: s.defaultBindIp, safetyBackups: s.safetyBackups !== false, webhooks: hooks, storage: storage.settings(), webhookEvents: Object.fromEntries(Object.entries(webhooks.EVENTS).map(([k, v]) => [k, v.label])) };
 }
 r.get('/settings', A(async (req) => publicSettings(req.user)));
 r.patch('/settings', json, requirePerm('panel.settings'), A(async (req) => {
   const b = req.body || {};
   const s = db.data.settings;
   if (b.versionRefreshMinutes !== undefined) s.versionRefreshMinutes = Math.max(5, Math.min(1440, Number(b.versionRefreshMinutes) || 30));
+  const zone = b.timezone !== undefined ? setTimezone(b.timezone) : null;
   if (b.autoPrefetch !== undefined) s.autoPrefetch = !!b.autoPrefetch;
   if (b.lang !== undefined) s.lang = b.lang === 'en' ? 'en' : 'de'; // Panel-Standardsprache (1.7.0)
   if (b.safetyBackups !== undefined) s.safetyBackups = !!b.safetyBackups;
@@ -282,7 +304,7 @@ r.patch('/settings', json, requirePerm('panel.settings'), A(async (req) => {
     }
   }
   db.save();
-  auth.audit(req.user, 'panel.settings', Object.keys(b));
+  auth.audit(req.user, 'panel.settings', Object.keys(b).map((k) => (k === 'timezone' && zone ? `timezone: ${zone}` : k)));
   return publicSettings(req.user);
 }));
 r.post('/webhooks/test', json, requirePerm('panel.settings'), A(async (req) => {

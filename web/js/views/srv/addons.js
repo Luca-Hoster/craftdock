@@ -1,6 +1,6 @@
-import { locale, t } from '../../i18n.js';
+import { t } from '../../i18n.js';
 import { api } from '../../api.js';
-import { h, ic, mount, segmented, toastError, toast, menu, confirm, sheet, busy, debounce, empty, spinner, num, bytes, ago, toggle, select, esc, dateStr, checkbox, extImg } from '../../ui.js';
+import { h, ic, mount, segmented, toastError, toast, menu, confirm, sheet, busy, debounce, empty, spinner, num, bytes, ago, toggle, select, esc, dateStr, dateTime, checkbox, extImg } from '../../ui.js';
 
 function md(src = '') {
   // Kleiner, sicherer Markdown-Renderer (HTML wird entfernt). Bilder und Links werden ZUERST als Platzhalter
@@ -128,7 +128,7 @@ export default async function addonsTab(ctx) {
       const txt = [
         `CraftDock – Client-Mods prüfen`,
         `Server: ${srv.name} · ${srv.loader ? srv.loader.name : srv.type} ${srv.mcVersion || ''}`,
-        `Erstellt: ${new Date().toLocaleString(locale())}`,
+        `Erstellt: ${dateTime(Date.now())}`,
         `${r.total} aktive Mods geprüft · ${r.serverCount} laufen sicher auf dem Server · ${r.client.length} nur Client · ${r.unclear.length} ohne eindeutige Angabe`,
         !r.modrinthOk ? 'Hinweis: Modrinth war nicht erreichbar – nur die Angaben in den Mod-Dateien wurden geprüft.' : null,
         '',

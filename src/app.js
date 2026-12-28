@@ -5,6 +5,7 @@ const fs = require('fs');
 const express = require('express');
 const P = require('./core/paths');
 const db = require('./core/db');
+require('./core/timezone').apply(); // vor allem, was mit Uhrzeiten rechnet
 const auth = require('./core/auth');
 const mw = require('./web/mw');
 const manager = require('./mc/manager');

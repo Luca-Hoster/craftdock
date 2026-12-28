@@ -2,6 +2,7 @@
 import { api, live } from './api.js';
 import { toast } from './ui.js';
 import { tParts } from './i18n.js';
+import { setZone, getZone } from './zone.js';
 
 class Store extends EventTarget {
   constructor() {
@@ -40,9 +41,9 @@ class Store extends EventTarget {
     this.notifications = await api.get('/panel/notifications').catch(() => []);
     this.emit('notifications');
   }
-  // Gibt es (für mich sichtbare) API-Schlüssel? Davon hängt der Eintrag „API live“ ab (1.11.0)
+  // Zeitzone des Panels (1.12.0) und: Gibt es (für mich sichtbare) API-Schlüssel? Davon hängt der Eintrag „API live“ ab (1.11.0)
   async loadApi() {
-    try { const { user } = await api.get('/auth/status'); this.hasApi = !!(user && user.hasApi); } catch {}
+    try { const { user, timezone } = await api.get('/auth/status'); this.hasApi = !!(user && user.hasApi); setZone(timezone); } catch {}
     this.emit('hasApi');
   }
   get unread() { return this.notifications.filter((n) => !n.read).length; }
@@ -127,6 +128,11 @@ export function wireLive() {
     if (e.type === 'installFailed') { toast(s.name, 'Installation fehlgeschlagen: ' + e.error, 'error', 9000); refetch(); }
   });
   live.on('servers', refetch);
+  // In einem anderen Browser geändert: auch die offene Seite neu aufbauen, sonst mischen sich alte und neue Uhrzeiten
+  live.on('timezone', async () => {
+    await new Promise((r) => setTimeout(r, 600)); // selbst geändert: Die Antwort hat die Zone dann schon gesetzt, die Seite bleibt stehen
+    const was = getZone(); await S.loadApi(); if (getZone() !== was) S.emit('zone');
+  });
   live.on('apiKeys', () => { S.loadApi(); S.emit('apiKeys'); });
   // Benutzer-Seite live (1.6.0) und eigenes Konto geändert (Rechte/Rolle/Sperre) -> neu laden, ohne F5
   live.on('users', () => S.emit('users'));

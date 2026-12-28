@@ -39,6 +39,7 @@ r.get('/status', (req, res) => {
     panelName: db.data.settings.panelName,
     // Panel-Sprache (1.7.0): bestehende Panels bleiben deutsch, neue starten englisch bis zur Auswahl im Assistenten
     lang: db.data.settings.lang || (setupDone ? 'de' : 'en'),
+    timezone: req.user ? require('../core/timezone').current() : undefined,
     user: req.user ? { ...auth.publicUser(req.user), hasApi: apilive.anyKeys(req.user, auth.isAdmin(req.user)) } : null,
   });
 });
@@ -48,7 +49,7 @@ r.post('/setup', A(async (req, res) => {
   if (db.data.users.length) throw new HttpError(409, 'Das Panel ist bereits eingerichtet');
   auth.rateLimit('setup:' + req.ip, 10);
   checkSetupToken((req.body || {}).setupCode);
-  const { username, password, storage: st, lang } = req.body || {};
+  const { username, password, storage: st, lang, timezone } = req.body || {};
   auth.checkUsername(username);
   auth.checkPasswordStrength(password);
   const u = { id: id(6), username, displayName: username, passHash: auth.hashPassword(password), role: 'owner', perms: [], servers: {}, createdAt: Date.now(), color: COLORS[0] };
@@ -63,6 +64,9 @@ r.post('/setup', A(async (req, res) => {
   // Sprache aus dem Einrichtungsassistenten = Panel-Standard und Sprache des Besitzers (1.7.0)
   db.data.settings.lang = lang === 'de' ? 'de' : 'en';
   u.prefs = { lang: db.data.settings.lang };
+  const zone = require('../core/timezone');
+  db.data.settings.timezone = zone.clean(timezone) || '';
+  zone.apply();
   db.data.settings.setupDone = true;
   db.save(true);
   try { require('fs').rmSync(TOKEN_FILE, { force: true }); } catch {}

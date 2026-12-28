@@ -3,6 +3,8 @@ import { h, ic, mount, toast, toastError, bytes, busy, successCheck, progress, s
 import { LANGS, getLang, setLang, t } from '../i18n.js';
 import { startApp, ACCENTS, applyPrefs, getPrefs } from '../app.js';
 import { logoMark } from '../brand.js';
+import { zoneCard } from '../timezone.js';
+import { deviceZone } from '../zone.js';
 
 function bg() {
   return h('div.auth-bg', {},
@@ -94,17 +96,17 @@ export async function invite(root, token) {
 export async function setup(root, status = {}) {
   // Einrichtungscode (nur nach Installation auf einem Server) kommt aus dem Link #/setup/<code>
   const codeFromUrl = (location.hash.match(/^#\/setup\/([\w-]+)/) || [])[1] || '';
-  const st = { step: 0, panelName: 'CraftDock', username: '', password: '', profile: null, rec: null, prefs: getPrefs(), code: codeFromUrl, needsCode: !!status.setupNeedsCode };
+  const st = { step: 0, panelName: 'CraftDock', username: '', password: '', profile: null, rec: null, prefs: getPrefs(), tz: deviceZone(), code: codeFromUrl, needsCode: !!status.setupNeedsCode };
   const card = h('div.auth-card.wide');
   mount(root, bg(), h('div.auth-screen', {}, card));
-  api.get('/setup/recommend').then((r) => { st.rec = r; st.profile = st.profile || r.profile; if (st.step === 2) render(); }).catch(() => {});
-  const STEPS = 5;
+  api.get('/setup/recommend').then((r) => { st.rec = r; st.profile = st.profile || r.profile; if (st.step === 3) render(); }).catch(() => {});
+  const STEPS = 6;
   const dots = () => h('div.wizard-steps', {}, Array.from({ length: STEPS }, (_, i) => h('div.ws' + (i <= st.step ? '.on' : ''))));
   const next = () => { st.step++; render(); };
   const back = () => { st.step--; render(); };
 
   function render() {
-    const views = [welcome, account, storage, look, finish];
+    const views = [welcome, account, place, storage, look, finish];
     mount(card, dots(), h('div.fade-in', {}, views[st.step]()));
   }
 
@@ -165,6 +167,15 @@ export async function setup(root, status = {}) {
       h('div.row', {}, h('button.btn.lg', { onclick: back }, 'Zurück'), h('span.spacer'), h('button.btn.primary.lg', { onclick: go }, 'Weiter', ic('chevronRight'))));
   }
 
+  // Wohnort statt Zeitzone (1.12.0): vom Gerät erkannt, meistens reicht „Weiter“
+  function place() {
+    return h('div.col.gap-16', {},
+      h('div', {}, h('h2', {}, 'Wo wohnst du?'), h('p.muted.mt-8', {}, 'Danach richten sich Zeitpläne, Backups und die Logs deiner Server. Sommer- und Winterzeit stellen sich von selbst um.')),
+      zoneCard({ tz: st.tz, onPick: (tz) => { st.tz = tz; render(); } }),
+      h('p.small.muted', {}, st.tz === deviceZone() ? h('span', {}, 'Von deinem Gerät erkannt. ') : null, h('span', {}, 'Lässt sich später unter Einstellungen → Allgemein ändern.')),
+      h('div.row', {}, h('button.btn.lg', { onclick: back }, 'Zurück'), h('span.spacer'), h('button.btn.primary.lg', { onclick: next }, 'Weiter', ic('chevronRight'))));
+  }
+
   function storage() {
     const r = st.rec;
     if (!r) return h('div.col.gap-16', { style: { alignItems: 'center', padding: '40px' } }, spinner('lg'), h('div.muted', {}, 'Festplatte wird analysiert …'));
@@ -200,7 +211,7 @@ export async function setup(root, status = {}) {
   async function create() {
     mount(card, dots(), h('div.col.gap-16', { style: { alignItems: 'center', padding: '40px' } }, spinner('lg'), h('div.muted', {}, 'Panel wird eingerichtet …')));
     try {
-      const r = await api.post('/auth/setup', { lang: getLang(), setupCode: st.code, username: st.username, password: st.password, panelName: st.panelName, storage: st.profile ? { profile: st.profile, ...(st.profile === st.rec?.profile ? { backupBudgetGB: st.rec.settings.backupBudgetGB } : {}) } : undefined });
+      const r = await api.post('/auth/setup', { lang: getLang(), timezone: st.tz, setupCode: st.code, username: st.username, password: st.password, panelName: st.panelName, storage: st.profile ? { profile: st.profile, ...(st.profile === st.rec?.profile ? { backupBudgetGB: st.rec.settings.backupBudgetGB } : {}) } : undefined });
       created = r.user;
       applyPrefs(st.prefs, false);
       try { localStorage.setItem('cd-prefs', JSON.stringify(st.prefs)); } catch {}

@@ -184,6 +184,9 @@ class Instance {
     args.push(...(FLAG_PRESETS[c.flags || (this.loader.proxy ? 'velocity' : 'aikar')] || []));
     // Feste Zahlen-/Sprachformatierung, damit TPS/MSPT auf jedem System gleich auswertbar sind
     args.push('-Dterminal.jline=false', '-Dterminal.ansi=true', '-Dfile.encoding=UTF-8', '-Duser.language=en', '-Duser.country=US');
+    // Zeitzone des Panels für die Uhrzeiten im Server-Log; eigene Java-Optionen stehen dahinter und gewinnen
+    const tz = require('../core/timezone').current();
+    if (tz) args.push(`-Duser.timezone=${tz}`);
     if (c.jvmArgs) args.push(...c.jvmArgs.split(/\s+/).filter(Boolean));
     const l = c.launch || { jar: 'server.jar' };
     const osArgs = process.platform === 'win32' ? 'win_args.txt' : 'unix_args.txt';
@@ -227,6 +230,8 @@ class Instance {
       this.onlineAt = null;
       const proc = spawn(run.bin, run.args, { cwd: this.dir, windowsHide: true, env: { ...process.env, TERM: 'xterm-256color' } });
       this.proc = proc;
+      this.zone = require('../core/timezone').effective(); // Zeitzone, mit der dieser Server läuft
+      if (this.cfg.needsRestart) { this.cfg.needsRestart = null; db.save(); } // jeder Start erledigt den Hinweis, auch per Zeitplan
       this.event('start', { by });
       let partial = { out: '', err: '' };
       const handle = (kind) => (d) => {

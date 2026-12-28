@@ -1,6 +1,7 @@
 // Leichte Canvas-Diagramme: glatte Kurven, Verläufe, Tooltip, Live-Updates, Dark/Light-bewusst.
 import { h } from './ui.js';
-import { t, locale } from './i18n.js';
+import { t } from './i18n.js';
+import { fmt } from './zone.js';
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 export function color(c) { return c && c.startsWith('--') ? css(c) : c; }
@@ -211,7 +212,7 @@ export class LineChart {
     this.hover = best;
     this.draw();
     const d = this.data[best];
-    this.tip.innerHTML = `<div class="tt-time">${new Date(d.t).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: this.geo.tspan < 3600e3 ? '2-digit' : undefined })}</div>` +
+    this.tip.innerHTML = `<div class="tt-time">${fmt(d.t, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: this.geo.tspan < 3600e3 ? '2-digit' : undefined })}</div>` +
       this.series.map((s, si) => `<div class="tt-row"><i style="background:${color(s.color || '--accent')}"></i>${t(s.label)}: <b>${d.v[si] == null ? '–' : (s.format || this.opts.yFormat || shortNum)(d.v[si])}</b></div>`).join('');
     this.tip.style.opacity = 1;
     const tx = X(d.t);
@@ -252,10 +253,9 @@ export function shortNum(v) {
 }
 function timeLabel(span) {
   return (t) => {
-    const d = new Date(t);
-    if (span > 2 * 86400e3) return d.toLocaleDateString(locale(), { weekday: 'short', day: '2-digit' });
-    if (span > 3600e3) return d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
-    return d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    if (span > 2 * 86400e3) return fmt(t, { weekday: 'short', day: '2-digit' });
+    if (span > 3600e3) return fmt(t, { hour: '2-digit', minute: '2-digit' });
+    return fmt(t, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   };
 }
 

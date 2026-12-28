@@ -1,13 +1,15 @@
-import { locale, LANGS, getLang, t, langFlag } from '../i18n.js';
+import { LANGS, getLang, t, langFlag } from '../i18n.js';
 import { api, live } from '../api.js';
 import { S } from '../state.js';
-import { h, ic, mount, toggle, select, segmented, slider, toastError, toast, busy, confirm, askPassword, ask, sheet, bytes, num, ago, dateTime, spinner, setting, group, copyField, empty, successCheck, progress, checkbox, avatar } from '../ui.js';
+import { h, ic, mount, toggle, select, segmented, slider, toastError, toast, busy, confirm, askPassword, ask, sheet, bytes, num, ago, dateTime, dateStr, duration, spinner, setting, group, copyField, empty, successCheck, progress, checkbox, avatar } from '../ui.js';
 import { guard } from '../guard.js';
 import { go, getPrefs, applyPrefs, ACCENTS } from '../app.js';
 import { waitForRestart } from './auth.js';
 import { editKey, keyRow } from './apikeys.js';
 import { logoMark } from '../brand.js';
 import { LineChart } from '../chart.js';
+import { zoneCard, zoneName } from '../timezone.js';
+import { setZone, offsetOf, deviceZone } from '../zone.js';
 
 // Öffnet bei Cloudflare das Token-Formular fertig ausgefüllt (1.10.0, wie in Trupp – dort im echten Dashboard bestätigt).
 // „argotunnel“ steht nicht in der Anleitung von Cloudflare; Unbekanntes lässt die Seite stillschweigend weg, darum zusätzlich
@@ -158,7 +160,22 @@ const VIEWS = {
     // Browser-Passwortmanager füllten hier den Benutzernamen ein (1.7.8) – Feld ausdrücklich ausnehmen
     const bind = h('input.input', { value: s.defaultBindIp, placeholder: 'alle Netzwerkkarten', name: 'cd-bind-ip', inputmode: 'decimal', autocomplete: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-form-type': 'other' });
     bind.addEventListener('change', async () => { const v = bind.value.trim(); try { await api.patch('/panel/settings', { defaultBindIp: v }); toast('Gespeichert', '', 'success', 1500); } catch (e) { toastError(e); bind.value = s.defaultBindIp || ''; } });
+    const zoneBox = h('div');
+    const renderZone = () => {
+      const dev = deviceZone(), real = s.timezone || s.systemTimezone, now = Date.now();
+      const diff = offsetOf(now, dev) - offsetOf(now, real), drift = s.drift;
+      const pick = async (tz) => {
+        try { Object.assign(s, await api.patch('/panel/settings', { timezone: tz })); setZone(s.timezone); renderZone(); toast('Zeitzone gespeichert', 'Laufende Server übernehmen sie beim nächsten Neustart', 'success'); } catch (e) { toastError(e); }
+      };
+      mount(zoneBox, zoneCard({ tz: s.timezone, system: s.systemTimezone, canDefault: true, onPick: pick }),
+        !s.timezone && diff ? h('div.banner.orange.mt-8.tz-hint', {}, ic('clock'), h('div.grow', {}, h('div.b-title', {}, 'Dein Server hat eine andere Uhrzeit als dein Gerät'), h('div.b-text', {}, h('span', {}, `Unterschied: ${duration(Math.abs(diff))}.`), ' ', h('span', {}, 'Erkannter Ort:'), document.createTextNode(` ${zoneName(dev).title}`))), h('button.btn.sm.primary', { onclick: (e) => busy(e.currentTarget, () => pick(dev)) }, 'Übernehmen')) : null,
+        Math.abs(drift) > 120e3 ? h('div.banner.orange.mt-8', {}, ic('warn'), h('div.grow', {}, h('div.b-title', {}, `Die Uhr des Servers geht ${duration(Math.abs(drift))} ${drift > 0 ? 'vor' : 'nach'}`), h('div.b-text', {}, 'Das liegt nicht an der Zeitzone. Stell die Uhr auf dem Server richtig – bei einem Container auf dem Host.'))) : null);
+    };
+    s.drift = Math.round((s.now - Date.now()) / 60e3) * 60e3;
+    renderZone();
     return h('div', {},
+      h('div.group-title', {}, 'Zeitzone'), zoneBox,
+      h('p.small.muted', { style: { margin: '9px 4px 20px' } }, 'Gilt für Zeitpläne, Backups, Server-Logs und alle Uhrzeiten im Panel. Sommer- und Winterzeit stellen sich von selbst um.'),
       group(setting('Standardsprache', 'Für die Anmeldeseite, neue Benutzer und Discord-Nachrichten. Jeder kann seine eigene Sprache unter Darstellung wählen.', select(LANGS, s.lang || 'de', (v) => save({ lang: v }))),
         setting('Öffentliche Adresse', 'Für Einladungslinks. Wird bei Cloudflare automatisch gesetzt.', url),
         setting('Standard-Bind-IP für neue Server', null, bind)),
@@ -177,7 +194,7 @@ const VIEWS = {
     const el = h('div');
     let chart = null;
     // 1.6.1: Prognose „Reicht noch ca. X Tage" + Verlauf + was wächst
-    const day = (t) => new Date(t).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const day = dateStr;
     const forecastCard = (f, d) => {
       if (!f) return null;
       if (chart) { chart.destroy(); chart = null; }
@@ -626,7 +643,7 @@ async function panelUpdate() {
     let action;
     if (st.available && st.helper.installed) action = h('button.btn.sm.tinted', { onclick: () => run(st) }, ic('download'), t('Jetzt aktualisieren'));
     else action = h('button.btn.sm', { onclick: (e) => busy(e.currentTarget, async () => { draw(await api.post('/panel/update/check')); }) }, ic('refresh'), 'Prüfen');
-    box.replaceChildren(h('div.group-title', {}, 'CraftDock-Update'),
+    box.replaceChildren(h('div.group-title', { style: { marginTop: '26px' } }, 'CraftDock-Update'),
       group(setting(t('Installiert: CraftDock {0}', st.current), info, action, { icon: 'download', color: st.available ? 'var(--accent)' : 'var(--gray)' }),
         setting('Automatisch nach Updates suchen', 'Fragt alle 6 Stunden bei GitHub nach einer neuen CraftDock-Version. Es werden keine Daten mitgeschickt.', toggle(st.enabled, async (v) => { try { draw(await api.post('/panel/update/auto', { enabled: v })); } catch (e) { toastError(e); } })),
         st.available && !st.helper.installed ? h('div.setting.stack', {}, h('div.s-title', {}, 'Update über das Panel'), h('div.s-desc', {}, st.helper.reason),
