@@ -40,8 +40,41 @@ const ROLE_PRESETS = {
 
 function isAdmin(u) { return u && (u.role === 'owner' || u.role === 'admin'); }
 
+// ---------- API-Schlüssel mit eigener Grenze (1.11.0) ----------
+// key.scope = null (alles, was das Konto darf) oder { servers: [id], create: bool }. Ein begrenzter Schlüssel bekommt ein
+// abgeleitetes Benutzer-Objekt: nie Admin, keine globalen Rechte (außer „Server erstellen“), nur die gewählten Server –
+// und dort höchstens die Rechte des Kontos. Alle Prüfungen laufen über has()/serverPerms(), auch die des Besitzers.
+function keyUser(u, key) {
+  if (!key.scope) return u;
+  return { ...u, role: 'member', perms: key.scope.create && has(u, 'servers.create') ? ['servers.create'] : [], servers: {}, allServers: null, base: u, key };
+}
+const inScope = (u, serverId) => !!(u.key.scope && u.key.scope.servers.includes(serverId));
+// „before“ = bisherige Grenze: Server, die gerade im Papierkorb liegen, bleiben eingetragen (endgültig Gelöschtes räumt leftovers.js weg)
+function cleanScope(u, scope, before) {
+  if (scope == null) return null;
+  const servers = [...new Set(Array.isArray(scope.servers) ? scope.servers.map(String) : [])].filter((sid) => (db.data.servers.some((s) => s.id === sid) ? has(u, 'view', sid) : !!before && before.servers.includes(sid)));
+  const create = !!scope.create && has(u, 'servers.create');
+  if (!servers.length && !create) throw new HttpError(400, 'Bitte mindestens einen Server auswählen');
+  return { servers, create };
+}
+// Begrenzte Schlüssel stehen in einem anderen Feld: Ältere Versionen (zurück nach misslungenem Update) kennen die Grenze
+// nicht und würden sonst alles erlauben – so lehnen sie den Schlüssel ab.
+function setScope(k, scope) {
+  const hash = k.hash || k.limitedHash;
+  delete k.hash; delete k.limitedHash;
+  k[scope ? 'limitedHash' : 'hash'] = hash;
+  k.scope = scope;
+}
+// Neu angelegter Server gehört auch zum Schlüssel, der ihn angelegt hat
+function grantCreated(u, serverId) {
+  if (!u || !u.key || !u.key.scope) return;
+  u.key.scope.servers.push(serverId);
+  require('./bus').emit('apiKeys', u.id);
+}
+
 function has(u, perm, serverId) {
   if (!u) return false;
+  if (u.key) return serverId ? inScope(u, serverId) && has(u.base, perm, serverId) : (u.perms || []).includes(perm);
   if (isAdmin(u)) return true;
   if (!serverId) return (u.perms || []).includes(perm);
   const s = db.data.servers.find((x) => x.id === serverId);
@@ -57,6 +90,7 @@ function covers(a, b) {
     && db.data.servers.every((s) => serverPerms(b, s.id).every((p) => has(a, p, s.id)));
 }
 function serverPerms(u, serverId) {
+  if (u.key) return inScope(u, serverId) ? serverPerms(u.base, serverId) : [];
   if (isAdmin(u)) return ALL_SERVER;
   const s = db.data.servers.find((x) => x.id === serverId);
   if (s && s.ownerId === u.id) return ALL_SERVER;
@@ -174,6 +208,8 @@ function rateLimit(key, max = 8, windowMs = 10 * 60e3) {
   attempts.set(key, a);
 }
 const clearRate = (key) => attempts.delete(key);
+// Zähler älter als eine Stunde vergessen, sonst sammelt sich jede IP-Adresse an, die je da war (1.11.0)
+function sweepAttempts() { for (const [k, a] of attempts) if (!a.length || Date.now() - a[a.length - 1] > 3600e3) attempts.delete(k); }
 
 // ---------- Öffentliche Nutzerdarstellung ----------
 function publicUser(u) {
@@ -186,15 +222,21 @@ function publicUser(u) {
   };
 }
 
+// Einzelheiten im Protokoll begrenzen – es wird mit der Datenbank bei jeder Änderung geschrieben (1.11.0)
+const shorten = (v, deep = 0) => (typeof v === 'string' ? (v.length > 500 ? v.slice(0, 500) + '…' : v) : Array.isArray(v) ? v.slice(0, 100).map((x) => shorten(x, deep + 1)) : v && typeof v === 'object' ? (deep > 3 ? undefined : Object.fromEntries(Object.entries(v).slice(0, 50).map(([k, x]) => [k, shorten(x, deep + 1)]))) : v);
 function audit(user, action, detail = {}, serverId = null) {
-  db.data.audit.push({ t: Date.now(), user: user ? user.username : 'system', action, serverId, detail });
+  const e = { t: Date.now(), user: user ? user.username : 'system', action, serverId, detail: shorten(detail) };
+  // Kam die Anfrage über einen API-Schlüssel? Dann steht er mit im Protokoll (1.11.0)
+  const via = require('./apilive').als.getStore();
+  if (via && user && user.id === via.uid) { e.k = via.id; e.kn = via.name; if (via.acts) via.acts.push(e); else via.late(e); }
+  db.data.audit.push(e);
   if (db.data.audit.length > 5000) db.data.audit.splice(0, db.data.audit.length - 5000);
   db.save();
 }
 
-module.exports = { burnPasswordCheck,
+module.exports = { sweepAttempts, burnPasswordCheck,
   GLOBAL_PERMS, SERVER_PERMS, ALL_SERVER, ROLE_PRESETS, COOKIE,
-  isAdmin, has, covers, serverPerms, visibleServers,
+  isAdmin, has, covers, keyUser, cleanScope, setScope, grantCreated, serverPerms, visibleServers,
   hashPassword, verifyPassword, checkPasswordStrength, checkUsername,
   newTotpSecret, verifyTotp,
   createSession, sessionFromToken, destroySession, authFromReq, parseCookies,

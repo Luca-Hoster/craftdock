@@ -70,7 +70,13 @@ function attach(server) {
   // Benutzer & Einladungen geändert -> offene Benutzer-Seiten laden neu (1.6.0)
   bus.on('users', () => each((ws) => auth.has(ws.user, 'users.manage'), { type: 'users' }));
   // Eigenes Konto geändert (Rechte, Rolle, Sperre …) -> Browser des Betroffenen lädt sein Konto neu
-  bus.on('userChanged', (uid) => each((ws) => ws.user && ws.user.id === uid, { type: 'me' }));
+  bus.on('userChanged', (uid) => {
+    each((ws) => ws.user && ws.user.id === uid, { type: 'me' });
+    each((ws) => ws.user && ws.user.id !== uid && auth.isAdmin(ws.user), { type: 'apiKeys' }); // gesperrt, gelöscht, Passwort zurückgesetzt: Schlüssel betroffen
+  });
+  // API live (1.11.0): eigene Schlüssel, Admins alle – nur an Browser, die die Seite gerade offen haben
+  bus.on('api', (ev) => each((ws) => ws.topics.has('api') && (ws.user.id === ev.uid || auth.isAdmin(ws.user)), { type: 'api', ev }));
+  bus.on('apiKeys', (uid) => each((ws) => ws.user.id === uid || auth.isAdmin(ws.user), { type: 'apiKeys' }));
   bus.on('schedules', (sid) => each((ws) => canView(ws, sid), { type: 'schedules', sid }));
   bus.on('system', (data) => each((ws) => ws.topics.has('system') && auth.has(ws.user, 'system.view'), { type: 'system', data }));
   bus.on('notification', (n) => each((ws) => !n.data.serverId || canView(ws, n.data.serverId), { type: 'notification', n: { ...n, read: false } }));

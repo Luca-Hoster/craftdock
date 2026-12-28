@@ -165,7 +165,7 @@ export default async function settingsTab(ctx) {
       h('div.group-title', { id: 'danger' }, 'Gefahrenzone'),
       group(
         setting('Software neu installieren', 'Lädt die Server-Software erneut herunter. Welten und Add-ons bleiben erhalten.', h('button.btn.sm', { onclick: reinstall }, ic('refresh'), 'Neu installieren')),
-        (v.perms || []).includes('delete') ? setting('Server löschen', 'Der Server wandert in den Papierkorb und kann 14 Tage lang wiederhergestellt werden. Backups bleiben erhalten.', h('button.btn.sm.red', { onclick: del }, ic('trash'), 'Löschen …')) : null));
+        (v.perms || []).includes('delete') ? setting('Server löschen', 'Der Server wandert in den Papierkorb und kann von dort zurückgeholt werden, bis der Papierkorb automatisch geleert wird. Backups bleiben erhalten.', h('button.btn.sm.red', { onclick: del }, ic('trash'), 'Löschen …')) : null));
     // Direkt zu einem Abschnitt springen (z. B. aus der Konfiguration: …/settings/network → Port-Feld)
     // Nur beim Öffnen – nicht bei jedem Neuzeichnen, sonst springt die Seite nach jeder Änderung dorthin zurück (1.8.1)
     if (jumpTo) {

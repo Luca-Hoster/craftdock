@@ -48,7 +48,7 @@ Fertig – am Ende erscheint ein Einrichtungslink für den Browser. Details und 
 - **Zeitpläne:** Neustart mit Countdown im Spiel, Backups, Befehle, Nachrichten (Uhrzeit, Intervall, Cron).
 - **Crash-Doktor** mit Ein-Klick-Lösungen und automatischem Neustart nach Abstürzen.
 - **Schlafmodus:** Der Server schläft, wenn niemand online ist, und wacht auf, wenn sich jemand verbindet.
-- **Benutzer & Rechte:** Einladungslinks, Rollen, Rechte pro Server, 2FA, API-Schlüssel, Aktivitätsprotokoll.
+- **Benutzer & Rechte:** Einladungslinks, Rollen, Rechte pro Server, 2FA, API-Schlüssel nur für ausgewählte Server, Live-Ansicht, was Programme damit machen, Aktivitätsprotokoll.
 - **Öffentlich machen per Cloudflare Tunnel** (Token + Domain → fertig, automatisch HTTPS, ohne
   Portfreigabe).
 - **Umzug / Installation per SSH** auf einen anderen Debian-Server – leer oder mit allen Daten, mit Rollback.

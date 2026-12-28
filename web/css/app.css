@@ -406,7 +406,7 @@ select.input {
 }
 .badge.accent { background: rgba(var(--accent-rgb), 0.15); color: var(--accent-text); }
 .badge.green { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
-.badge.red { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
+.badge.red { background: color-mix(in srgb, var(--red) 15%, transparent); color: color-mix(in srgb, var(--red) 80%, var(--text)); }
 .badge.orange { background: color-mix(in srgb, var(--orange) 15%, transparent); color: var(--orange); }
 .badge.yellow { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--yellow); }
 .badge.purple { background: color-mix(in srgb, var(--purple) 15%, transparent); color: var(--purple); }
@@ -1398,3 +1398,92 @@ button.version-item { width: 100%; border-width: 0 0 1px; background: none; text
 .sheet:focus { outline: none; }
 input[type=file].input::file-selector-button { font: inherit; font-weight: 570; color: var(--text); background: var(--card-2); border: 0; border-right: 1px solid var(--sep-strong); height: 100%; margin: 0 12px 0 -11px; padding: 0 14px; cursor: pointer; }
 @media (max-width: 720px) { .ua .segmented button { height: 32px; } }
+
+/* ---------- API live (1.11.0): Schlüssel → Leitung → Server ---------- */
+.al-grid { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 16px; align-items: start; }
+.al-canvas { padding: 0; overflow: hidden; background-image: radial-gradient(var(--sep-strong) 1px, transparent 1px); background-size: 22px 22px; background-position: 11px 11px; }
+.al-board { position: relative; display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 270px); justify-content: space-between; gap: 0 clamp(44px, 16%, 220px); padding: 20px 26px 28px; min-height: 420px; }
+.al-side { display: flex; flex-direction: column; min-width: 0; }
+.al-cap { font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 12px; }
+.al-col { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; position: relative; z-index: 1; }
+.al-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.al-wire { fill: none; stroke: color-mix(in srgb, var(--text-3) 55%, transparent); stroke-width: 1.75; transition: stroke var(--t-mid), opacity var(--t-mid); }
+.al-board.picked .al-wire { opacity: 0.35; }
+.al-board.picked .al-wire.on { opacity: 1; stroke: color-mix(in srgb, var(--accent) 60%, transparent); }
+.al-run { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 13 200; filter: drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.75)); }
+.al-run.read { stroke: var(--text-3); stroke-width: 2; stroke-dasharray: 5 200; opacity: 0.6; filter: none; }
+.al-run.err { stroke: var(--red); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--red) 70%, transparent)); }
+.al-node {
+  display: flex; align-items: center; gap: 11px; width: 100%; min-width: 0; padding: 11px 13px; text-align: left; position: relative;
+  background: var(--elevated); border: 1px solid var(--sep-strong); border-radius: 12px; color: var(--text); font: inherit; cursor: pointer;
+  transition: border-color var(--t-mid), box-shadow var(--t-mid), opacity var(--t-mid), background var(--t-mid);
+}
+.al-node:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--sep-strong)); }
+.al-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.al-node::after { content: ''; position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -5px; border-radius: 50%; background: var(--elevated); border: 2px solid var(--text-3); transition: border-color var(--t-mid); }
+.al-node.key::after { right: -5px; }
+.al-node.srv::after { left: -5px; border-color: var(--st, var(--text-3)); }
+.al-node.dim { opacity: 0.4; }
+.al-node.off { opacity: 0.55; }
+.al-node.sel { border-color: var(--accent); }
+.al-node.hit { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.16); }
+.al-node.hit-err { border-color: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 16%, transparent); }
+.al-node.hit-read::after { border-color: var(--accent); }
+.al-node.fresh { animation: alFresh 0.6s var(--spring) both; }
+@keyframes alFresh { from { opacity: 0; transform: translateX(18px) scale(0.94); } }
+.al-ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex-shrink: 0; background: rgba(var(--accent-rgb), 0.15); color: var(--accent-text); }
+.al-ico svg { width: 15px; height: 15px; }
+.al-txt { flex: 1; min-width: 0; display: block; }
+.al-name { display: block; font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-sub { font-size: 12px; color: var(--text-2); margin-top: 1px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-node.bad .al-sub { color: var(--red); }
+.al-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.al-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.al-legend i { width: 18px; height: 3.5px; border-radius: 3px; background: var(--accent); }
+.al-legend i.read { height: 2px; background: var(--text-3); }
+.al-legend i.err { background: var(--red); }
+.al-loghead { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--sep); }
+.al-loghead h3 { font-size: 14.5px; font-weight: 640; }
+.al-loghead > .btn, .al-loghead > .icon-btn { flex-shrink: 0; }
+.al-items { max-height: min(62vh, 640px); overflow-y: auto; }
+.al-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 16px; }
+.al-item + .al-item { border-top: 1px solid var(--sep); }
+.al-ii { color: var(--text-3); padding-top: 2px; }
+.al-ii svg { width: 15px; height: 15px; }
+.al-item.bad .al-ii { color: var(--red); }
+.al-it { font-weight: 560; font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
+.al-info { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.al-sub i { font-style: normal; white-space: pre; }
+.al-way { overflow-wrap: anywhere; }
+.al-empty { padding: 18px 16px; }
+@media (min-width: 1101px) { .al-log { position: sticky; top: 16px; } }
+@media (max-width: 1100px) { .al-col { justify-content: flex-start; } .al-grid { grid-template-columns: minmax(0, 1fr); } .al-items { max-height: none; } .al-board { min-height: 260px; } }
+@media (max-width: 720px) {
+  .al-board { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 0 clamp(38px, 15%, 110px); padding: 14px 12px 18px; }
+  .al-node { padding: 9px 10px; gap: 8px; }
+  .al-node .server-icon, .al-ico { width: 24px; height: 24px; border-radius: 6px; }
+  .al-name { white-space: normal; font-size: 13px; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: break-word; }
+  .al-sub { font-size: 11.5px; min-height: 2.7em; }
+  .al-sub span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .al-sub span:only-child { white-space: normal; }
+  .al-sub i { display: none; }
+  .al-node.key { padding-right: 14px; } .al-node.srv { padding-left: 14px; }
+  .al-name { hyphens: auto; }
+  .al-loghead .btn.sm, .ak-key .btn.sm { min-height: 34px; min-width: 38px; }
+}
+@media (max-width: 480px) { .al-ico { display: none; } }
+@media (prefers-reduced-motion: reduce) { .al-node.fresh { animation: none; } }
+/* Serverauswahl beim API-Schlüssel */
+.ak-list { border: 1px solid var(--sep-strong); border-radius: var(--radius); max-height: 260px; overflow-y: auto; }
+.ak-row { display: flex; width: 100%; padding: 9px 12px; min-width: 0; }
+.ak-row + .ak-row { border-top: 1px solid var(--sep); }
+.ak-row:hover { background: var(--hover); }
+/* Backups gelöschter Server: ganze Zeile ankreuzbar */
+.ob-head { flex-wrap: nowrap !important; flex-direction: row !important; align-items: center !important; }
+.ob-head .btn { white-space: nowrap; }
+.ob-head .check, .ob-head .btn { min-height: 34px; }
+.ob-head { border-top: 1px solid var(--sep); border-bottom: 1px solid var(--sep); }
+.ob-list { max-height: 420px; overflow-y: auto; }
+.ob-list label.setting { display: flex; }
+/* Schlüssel-Fenster am Handy: größere Tippflächen */
+@media (max-width: 720px) { .ak-form .segmented button { height: 34px; } .ak-form .check { min-height: 34px; } }

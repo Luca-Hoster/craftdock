@@ -49,7 +49,7 @@ That's it – at the end you get a setup link for your browser. Details and opti
 - **Schedules:** restart with in-game countdown, backups, commands, messages (time, interval or cron).
 - **Crash Doctor** with one-click fixes and automatic restart after crashes.
 - **Sleep mode:** the server sleeps when nobody is online and wakes up when a player connects.
-- **Users & permissions:** invitation links, roles, per-server permissions, 2FA, API keys, activity log.
+- **Users & permissions:** invitation links, roles, per-server permissions, 2FA, API keys limited to the servers you choose, a live view of what programs do with them, activity log.
 - **Go public via Cloudflare Tunnel** (token + domain → done, automatic HTTPS, no port forwarding).
 - **Move / install over SSH** to another Debian server – empty or with all data, with rollback.
 - **No dead ends:** trash for servers and files, safety backups, system export/import and a factory reset

@@ -56,6 +56,7 @@ const api = express.Router();
 api.use((req, res, next) => { res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; sandbox"); next(); });
 api.use(express.json({ limit: '2mb' }));
 api.use(mw.csrf);
+api.use(require('./core/apilive').context);
 api.get('/version', (req, res) => res.json({ version: VERSION, build: WEB_BUILD, node: process.version, platform: process.platform }));
 const authRoutes = require('./web/routes-auth');
 api.use('/auth', authRoutes);

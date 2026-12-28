@@ -132,7 +132,7 @@ export default async function configTab(ctx) {
       h('div.tiny.faint.mt-8', {}, `Seed: ${w.seed || 'zufällig'}`));
   }
   async function resetWorld() {
-    const seed = await ask('Welt neu generieren', { label: 'Neuer Seed (leer = zufällig)', required: false, ok: 'Weiter', text: 'Die aktuelle Welt (inkl. Nether & End) wandert in den Papierkorb und kann 14 Tage lang wiederhergestellt werden.' });
+    const seed = await ask('Welt neu generieren', { label: 'Neuer Seed (leer = zufällig)', required: false, ok: 'Weiter', text: 'Die aktuelle Welt (inkl. Nether & End) wandert in den Papierkorb und kann von dort zurückgeholt werden, bis er automatisch geleert wird.' });
     if (seed === null) return;
     const pw = await askPassword('Zur Bestätigung Passwort eingeben', 'Der Server wird dafür kurz gestoppt.');
     if (!pw) return;

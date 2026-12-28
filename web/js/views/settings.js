@@ -5,6 +5,7 @@ import { h, ic, mount, toggle, select, segmented, slider, toastError, toast, bus
 import { guard } from '../guard.js';
 import { go, getPrefs, applyPrefs, ACCENTS } from '../app.js';
 import { waitForRestart } from './auth.js';
+import { editKey, keyRow } from './apikeys.js';
 import { logoMark } from '../brand.js';
 import { LineChart } from '../chart.js';
 
@@ -89,7 +90,7 @@ const VIEWS = {
     };
     const loadKeys = async () => {
       const list = await api.get('/auth/me/keys');
-      mount(keysEl, list.length ? list.map((k) => h('div.list-item', {}, ic('key'), h('div.grow', {}, h('div.li-title', {}, k.name), h('div.li-sub', {}, `${k.prefix}… · erstellt ${ago(k.created)} · ${k.lastUsed ? 'zuletzt ' + ago(k.lastUsed) : 'nie benutzt'}`)), h('button.btn.sm.plain', { onclick: async () => { if (await confirm({ title: 'Schlüssel widerrufen?', text: k.name, ok: 'Widerrufen', danger: true })) { await api.del('/auth/me/keys/' + k.id); loadKeys(); } } }, ic('trash')))) : h('div.small.muted', { style: { padding: '12px 16px' } }, 'Für Automatisierung (z. B. Discord-Bots): Header „Authorization: Bearer cdk_…". Der Schlüssel hat deine Rechte.'));
+      mount(keysEl, list.length ? list.map((k) => keyRow(k, loadKeys)) : h('div.small.muted', { style: { padding: '12px 16px' } }, 'Für Automatisierung, z. B. einen Discord-Bot. Du legst fest, welche Server ein Schlüssel steuern darf.'));
     };
     const render2fa = () => mount(twofa, S.me.totp
       ? setting('Zwei-Faktor-Authentifizierung', 'Aktiv – beim Login wird ein Code abgefragt', h('button.btn.sm.tinted.red', { onclick: async () => { const pw = await askPassword('2FA deaktivieren?'); if (!pw) return; try { await api.post('/auth/me/2fa/disable', { password: pw }); S.me.totp = false; render2fa(); toast('2FA deaktiviert', '', 'success'); } catch (e) { toastError(e); } } }, 'Deaktivieren'), { icon: 'shield', color: 'var(--green)' })
@@ -122,7 +123,7 @@ const VIEWS = {
             h('button.btn.primary', { style: { alignSelf: 'flex-end' }, onclick: (e) => busy(e.currentTarget, async () => { try { await api.post('/auth/me/password', { current: cur.value, next: nw.value }); cur.value = nw.value = ''; toast('Passwort geändert', 'Andere Geräte sind abgemeldet, API-Schlüssel wurden gelöscht', 'success'); loadSessions(); loadKeys(); } catch (err) { toastError(err); } }) }, 'Ändern')))),
       h('div.group-title', {}, 'Aktive Sitzungen'),
       h('div.settings-group', {}, sessionsEl),
-      h('div.row', { style: { margin: '22px 4px 8px' } }, h('div.group-title.grow', { style: { margin: 0 } }, 'API-Schlüssel'), h('button.btn.sm', { onclick: async () => { const n = await ask('Neuer API-Schlüssel', { label: 'Name', placeholder: 'z. B. Discord-Bot' }); if (!n) return; const pw = await askPassword('API-Schlüssel erstellen', 'Zur Sicherheit: Bitte bestätige mit deinem Passwort.'); if (!pw) return; let r; try { r = await api.post('/auth/me/keys', { name: n, password: pw }); } catch (e) { return toastError(e); } loadKeys(); sheet({ title: 'API-Schlüssel', icon: 'key', body: h('div.col.gap-12', {}, h('p.muted', {}, 'Wird nur einmal angezeigt:'), copyField(r.key)) }); } }, ic('plus'), 'Erstellen')),
+      h('div.row', { style: { margin: '22px 4px 8px' } }, h('div.group-title.grow', { style: { margin: 0 } }, 'API-Schlüssel'), h('button.btn.sm', { onclick: () => editKey(null, loadKeys) }, ic('plus'), 'Erstellen')),
       h('div.settings-group', {}, keysEl),
       apiHelp());
     render2fa(); loadSessions(); loadKeys();
@@ -250,6 +251,7 @@ const VIEWS = {
           num2('logDays', 'Alte Logs aufbewahren', null, 1, 3650, 'Tage'),
           num2('trashDays', 'Papierkorb leeren nach', null, 1, 365, 'Tage'),
           num2('chatDays', 'Chat, Tode & Fortschritte aufbewahren', 'Spielerbezogene Verläufe werden danach automatisch gelöscht (Datenschutz). Andere Ereignisse max. 90 Tage.', 1, 3650, 'Tage')),
+        oldBackupList(o.oldBackups || [], day, load),
         o.unusedJava.length ? [h('div.group-title', {}, 'Ungenutzte Java-Versionen'), group(o.unusedJava.map((j) => setting(`Java ${j.major}`, `${bytes(j.size)} – von keinem Server benötigt`, h('button.btn.sm', { onclick: async () => { await api.del('/panel/java/' + j.major).catch(toastError); load(); } }, 'Entfernen'))))] : null,
         canEdit ? h('div.row.mt-16', {}, h('button.btn', { onclick: (e) => busy(e.currentTarget, async () => { const r = await api.post('/panel/storage/replan'); toast('Neu geplant', r && r.changes && r.changes.length ? r.changes.join(', ') : 'Keine Änderung nötig', 'success'); load(); }) }, ic('refresh'), 'Jetzt neu planen'),
           h('button.btn.primary', { onclick: (e) => busy(e.currentTarget, async () => { const r = await api.post('/panel/storage/cleanup', {}); const f = Object.values(r.freed).reduce((a, b) => a + b, 0); toast('Aufgeräumt', `${bytes(f)} frei geworden · ${r.removedBackups} Backups entfernt`, 'success'); load(); }) }, ic('sparkles'), 'Jetzt aufräumen')) : null);
@@ -681,8 +683,42 @@ async function hostPower() {
         st.setupCommand ? h('div.s-desc', {}, 'Einmalig auf dem Server als root ausführen:', h('div.mt-8', {}, copyField(st.setupCommand + langFlag()))) : null))];
 }
 
+
+// Backups von Servern, die es nicht mehr gibt (1.11.0): ankreuzen und auf einmal löschen, nicht jedes einzeln
+function oldBackupList(items, day, reload) {
+  if (!items.length) return null;
+  const can = S.has('trash.purge');
+  const name = (b) => (b.name ? document.createTextNode(b.name) : 'Unbekannter Server');
+  const picked = new Set();
+  const boxes = items.map((b) => checkbox(null, false, (on) => { on ? picked.add(b.id) : picked.delete(b.id); draw(); }));
+  const all = checkbox('Alle auswählen', false, (on) => { items.forEach((b, i) => { boxes[i].input.checked = on; on ? picked.add(b.id) : picked.delete(b.id); }); draw(); });
+  const btn = h('button.btn.sm.tinted.red', { onclick: async () => {
+    const sel = items.filter((b) => picked.has(b.id)), size = sel.reduce((a, b) => a + b.size, 0);
+    if (!await confirm({ title: 'Backups endgültig löschen?', text: `${sel.length === 1 ? sel[0].name || t('Unbekannter Server') : t(`Backups von ${sel.length} gelöschten Servern`)} · ${bytes(size)}. ${t('Das lässt sich nicht rückgängig machen.')}`, ok: 'Endgültig löschen', danger: true })) return;
+    try { const r = await busy(btn, () => api.post('/panel/storage/old-backups/delete', { ids: [...picked] })); toast('Backups gelöscht', `${bytes(r.freed)} frei geworden`, 'success'); } catch (e) { toastError(e); }
+    reload();
+  } });
+  function draw() {
+    const size = items.reduce((a, b) => a + (picked.has(b.id) ? b.size : 0), 0);
+    all.input.checked = picked.size === items.length;
+    all.input.indeterminate = picked.size > 0 && picked.size < items.length;
+    btn.disabled = !picked.size;
+    mount(btn, ic('trash'), picked.size ? `Löschen (${bytes(size)})` : 'Löschen');
+  }
+  draw();
+  return [h('div.group-title', {}, 'Backups gelöschter Server'), group(
+    h('div.small.muted', { style: { padding: '12px 18px' } }, 'Diese Server gibt es nicht mehr, ihre Backups liegen aber noch auf der Festplatte. Sie werden nie von selbst gelöscht.'),
+    can ? h('div.setting.ob-head', {}, h('div.s-text', {}, items.length > 1 ? all : null), btn) : null,
+    h('div.ob-list', {}, items.map((b, i) => {
+      const text = h('div.s-text', {}, h('div.s-title.ellipsis', {}, name(b)), h('div.s-desc', {}, `${bytes(b.size)} · ${b.count === 1 ? t('1 Backup') : t(`${b.count} Backups`)} · ${t('zuletzt am {0}', day(b.last))}`));
+      if (!can) return h('div.setting', {}, text);
+      boxes[i].classList.add('setting', 'clickable'); boxes[i].append(text);
+      return boxes[i];
+    })))];
+}
+
 // API-Hilfe unter den API-Schlüsseln (1.6.0): wie man die API aufruft, mit kopierbaren Beispielen.
-// Ein Schlüssel hat genau die Rechte seines Kontos – nicht mehr.
+// Ein Schlüssel hat höchstens die Rechte seines Kontos, begrenzte (1.11.0) nur die gewählten Server.
 function apiHelp() {
   const base = `${location.origin}/api`;
   const SID = t('<SERVER-ID>');
@@ -694,7 +730,7 @@ function apiHelp() {
     h('summary', {}, ic('terminal'), h('span.grow', {}, 'So benutzt du die API'), h('span.tiny.muted', {}, 'Beispiele aufklappen')),
     h('div.col.gap-12.mt-12', {},
       h('p.small', {}, 'Mit einem API-Schlüssel können Programme (z. B. ein Discord-Bot oder ein Skript) CraftDock steuern – ohne Anmeldung im Browser. ',
-        'Der Schlüssel wird bei jeder Anfrage als Kopfzeile mitgeschickt und hat ', h('b', {}, 'genau die Rechte deines Kontos'), '. Gib ihn nie weiter; wird er nicht mehr gebraucht, lösche ihn oben.'),
+        'Der Schlüssel wird bei jeder Anfrage als Kopfzeile mitgeschickt und erreicht ', h('b', {}, 'nur die Server, die du ihm gibst'), '. Gib ihn nie weiter; wird er nicht mehr gebraucht, lösche ihn oben. Was damit passiert, siehst du live unter ', h('a', { href: '#/api' }, 'API live'), '.'),
       h('div.api-facts', {},
         h('div', {}, h('span.tiny.muted', {}, 'Adresse'), h('code', {}, base)),
         h('div', {}, h('span.tiny.muted', {}, 'Kopfzeile'), h('code', {}, `Authorization: Bearer ${KEY}`)),
@@ -708,7 +744,7 @@ function apiHelp() {
       ex('Spieler abfragen', null, `curl ${auth} ${base}/servers/${SID}/players`),
       ex('Backup erstellen', 'Fehler (z. B. zu wenig Platz) kommen sofort zurück', `curl -X POST ${auth} ${json} -d "{\\"note\\":\\"${t('per API')}\\"}" ${base}/servers/${SID}/backups`),
       h('p.tiny.muted', {}, 'Die Beispiele funktionieren so in der Eingabeaufforderung (cmd), in PowerShell (dort curl.exe schreiben) und unter Linux/macOS. ',
-        'Jede Funktion des Panels läuft über diese API – was im Browser geht, geht auch mit dem Schlüssel (soweit dein Konto es darf).')));
+        'Jede Funktion des Panels läuft über diese API – was im Browser geht, geht auch mit einem Schlüssel für „Alles“ (soweit dein Konto es darf).')));
 }
 
 function uaName(ua = '') {

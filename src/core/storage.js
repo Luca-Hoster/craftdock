@@ -238,6 +238,7 @@ async function overview() {
     },
     servers,
     unusedJava: await unusedJava(),
+    oldBackups: await require('./leftovers').oldBackups(),
     forecast: forecast(d),
   };
 }
@@ -368,7 +369,8 @@ function start() {
   setInterval(measure, 30 * 60e3).unref(); // prüft halbstündlich, misst aber nur alle 6 Stunden
   const run = () => {
     // Erst Reste halbfertiger Backups weg (Neustart/Stromausfall mitten im Backup), dann die normalen Regeln
-    require('../mc/backups').sweepOrphans().catch(() => {}).then(() => cleanup()).catch(() => {});
+    require('../mc/backups').sweepOrphans().catch(() => {}).then(() => cleanup()).catch(() => {})
+      .then(() => require('./leftovers').sweep()).catch((e) => console.error('[Aufräumen]', e.message));
     enforceBackups().catch(() => {}); replan('periodic').catch(() => {});
   };
   setTimeout(() => replan('start').catch(() => {}), 5e3).unref();

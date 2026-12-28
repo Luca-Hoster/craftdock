@@ -40,6 +40,11 @@ class Store extends EventTarget {
     this.notifications = await api.get('/panel/notifications').catch(() => []);
     this.emit('notifications');
   }
+  // Gibt es (für mich sichtbare) API-Schlüssel? Davon hängt der Eintrag „API live“ ab (1.11.0)
+  async loadApi() {
+    try { const { user } = await api.get('/auth/status'); this.hasApi = !!(user && user.hasApi); } catch {}
+    this.emit('hasApi');
+  }
   get unread() { return this.notifications.filter((n) => !n.read).length; }
   // Eigene Anordnung (1.9.0), je Benutzer in den Konto-Einstellungen:
   // prefs.srvLayout = { sort: 'auto'|'name'|'own', groups: [{ id, name, servers: [id] }], rest: [id] }
@@ -122,6 +127,7 @@ export function wireLive() {
     if (e.type === 'installFailed') { toast(s.name, 'Installation fehlgeschlagen: ' + e.error, 'error', 9000); refetch(); }
   });
   live.on('servers', refetch);
+  live.on('apiKeys', () => { S.loadApi(); S.emit('apiKeys'); });
   // Benutzer-Seite live (1.6.0) und eigenes Konto geändert (Rechte/Rolle/Sperre) -> neu laden, ohne F5
   live.on('users', () => S.emit('users'));
   live.on('me', async () => {
@@ -129,6 +135,7 @@ export function wireLive() {
       const st = await api.get('/auth/status');
       if (!st.user) return location.reload(); // gesperrt/gelöscht -> Anmeldung
       S.me = st.user;
+      S.hasApi = !!st.user.hasApi; S.emit('hasApi');
       await S.loadServers();
       S.emit('me');
     } catch { location.reload(); }
@@ -139,6 +146,6 @@ export function wireLive() {
     toast(n.title, tParts(n.body), n.kind === 'storage' ? 'warn' : 'info', 6000);
   });
   live.on('toast', ({ text }) => toast('CraftDock', text, 'info'));
-  live.on('open', () => { refetch(); S.emit('liveOpen'); });
+  live.on('open', () => { refetch(); S.loadApi(); S.emit('liveOpen'); });
   live.on('close', () => S.emit('liveClose'));
 }

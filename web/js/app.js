@@ -67,6 +67,7 @@ const ROUTES = [
   [/^\/users$/, () => import('./views/users.js')],
   [/^\/settings(?:\/([\w-]+))?$/, () => import('./views/settings.js')],
   [/^\/activity$/, () => import('./views/activity.js')],
+  [/^\/api$/, () => import('./views/apilive.js')],
   [/^\/trash$/, () => import('./views/trash.js')],
 ];
 let current = { mod: null, cleanup: null, key: null };
@@ -163,15 +164,29 @@ function buildShell() {
   const bell = h('button.icon-btn', { title: 'Mitteilungen', onclick: (e) => openNotifications(e.currentTarget) }, ic('bell'));
   const content = h('div.content');
   const connBanner = h('div.banner.orange.hidden', { style: { margin: '10px 20px 0' } }, ic('wifi'), h('div', {}, h('div.b-title', {}, 'Verbindung unterbrochen'), h('div.b-text', {}, 'Live-Daten werden automatisch wieder verbunden …')));
+  // Erst sichtbar, wenn es einen API-Schlüssel gibt (1.11.0)
+  const apiNav = h('a.nav-item', { href: '#/api', dataset: { path: '/api' } }, h('span.nav-icon', {}, ic('zap')), 'API live');
+  const usersNav = h('a.nav-item', { href: '#/users', dataset: { path: '/users' } }, h('span.nav-icon', {}, ic('users')), 'Benutzer');
+  const auditNav = h('a.nav-item', { href: '#/activity', dataset: { path: '/activity' } }, h('span.nav-icon', {}, ic('activity')), 'Aktivität');
+  const newBtn = h('button.icon-btn', { title: 'Neuer Server', style: { width: '22px', height: '22px' }, onclick: () => openCreate() }, ic('plus'));
+  // Folgt geänderten Rechten sofort, ohne die Seite neu zu laden
+  const showNav = () => {
+    apiNav.classList.toggle('hidden', !S.hasApi);
+    usersNav.classList.toggle('hidden', !S.has('users.manage'));
+    auditNav.classList.toggle('hidden', !S.has('audit.view'));
+    newBtn.classList.toggle('hidden', !S.has('servers.create'));
+  };
+  showNav(); S.on('hasApi', showNav); S.on('me', showNav);
   const sidebar = h('aside.sidebar', {},
     h('div.brand', {}, logoMark(30, { cls: 'brand-logo' }), h('div.grow', {}, h('div.brand-name.ellipsis', { id: 'panel-name' }, S.status.panelName || 'CraftDock'), h('div.brand-sub', {}, 'Minecraft Panel'))),
     h('button.search-btn', { onclick: openSpotlight }, ic('search'), 'Suchen', h('kbd', {}, navigator.platform.includes('Mac') ? '⌘K' : 'Strg K')),
     h('a.nav-item', { href: '#/', dataset: { path: '/' } }, h('span.nav-icon', {}, ic('home')), 'Übersicht'),
-    h('div.nav-section.row', {}, h('span.grow', {}, 'Server'), h('button.icon-btn', { title: 'Server ordnen', style: { width: '22px', height: '22px' }, onclick: openOrder }, ic('list')), S.has('servers.create') ? h('button.icon-btn', { title: 'Neuer Server', style: { width: '22px', height: '22px' }, onclick: () => openCreate() }, ic('plus')) : null),
+    h('div.nav-section.row', {}, h('span.grow', {}, 'Server'), h('button.icon-btn', { title: 'Server ordnen', style: { width: '22px', height: '22px' }, onclick: openOrder }, ic('list')), newBtn),
     nav,
     h('div.nav-section', {}, 'Verwaltung'),
-    S.has('users.manage') ? h('a.nav-item', { href: '#/users', dataset: { path: '/users' } }, h('span.nav-icon', {}, ic('users')), 'Benutzer') : null,
-    S.has('audit.view') ? h('a.nav-item', { href: '#/activity', dataset: { path: '/activity' } }, h('span.nav-icon', {}, ic('activity')), 'Aktivität') : null,
+    usersNav,
+    auditNav,
+    apiNav,
     h('a.nav-item', { href: '#/trash', dataset: { path: '/trash' } }, h('span.nav-icon', {}, ic('trash')), 'Papierkorb'),
     h('a.nav-item', { href: '#/settings', dataset: { path: '/settings' } }, h('span.nav-icon', {}, ic('gear')), 'Einstellungen'),
     h('div.sidebar-foot', {},
@@ -387,7 +402,7 @@ export async function startApp(user) {
   if (server.theme || server.accent) applyPrefs({ ...local, ...server }, false);
   try { localStorage.setItem('cd-prefs', JSON.stringify({ ...local, ...server })); } catch {}
   if (!S.status) S.status = await api.get('/auth/status');
-  await Promise.all([S.loadServers(), S.loadNotifications(), api.get('/panel/loaders').then((l) => (S.loaders = l)).catch(() => {})]);
+  await Promise.all([S.loadServers(), S.loadNotifications(), S.loadApi(), api.get('/panel/loaders').then((l) => (S.loaders = l)).catch(() => {})]);
   wireLive();
   if (currentPath().startsWith('/invite/')) location.hash = '/';
   route();

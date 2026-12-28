@@ -8,7 +8,7 @@ const P = require('../core/paths');
 const db = require('../core/db');
 const bus = require('../core/bus');
 const { MetricStore } = require('../core/metrics');
-const { token, sleep, cmpVersion } = require('../core/util');
+const { token, sleep, cmpVersion, HttpError } = require('../core/util');
 const { ping, Rcon, sleepListener } = require('./protocol');
 const props = require('./properties');
 const java = require('./java');
@@ -369,7 +369,7 @@ class Instance {
   }
 
   sendRaw(cmd) {
-    if (!this.proc || !this.proc.stdin.writable) throw new Error('Server läuft nicht');
+    if (!this.proc || !this.proc.stdin.writable) throw new HttpError(409, 'Server läuft nicht');
     this.proc.stdin.write(cmd + '\n');
   }
   command(cmd, user) {

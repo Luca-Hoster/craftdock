@@ -84,9 +84,10 @@ class MetricStore {
       fs.renameSync(this.file + '.tmp', this.file);
     } catch {}
   }
-  destroy() {
-    stores.delete(this.name);
-    fs.rm(this.file, { force: true }, () => {});
+  // Server gelöscht: nicht weiter mitschreiben. Die Datei bleibt, solange er im Papierkorb liegt (danach leftovers.js)
+  close() {
+    this.persist();
+    if (stores.get(this.name) === this) stores.delete(this.name);
   }
 }
 

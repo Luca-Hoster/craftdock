@@ -116,6 +116,8 @@ r.get('/users/activity', requirePerm('users.manage'), requirePerm('audit.view'),
   }
   res.json({ users, rows, since: db.data.audit.length ? db.data.audit[0].t : Date.now() });
 });
+// API live (1.11.0): eigene Schlüssel, Admins alle
+r.get('/api-live', (req, res) => res.json(require('../core/apilive').snapshot(req.user)));
 r.get('/perms', (req, res) => res.json({ global: auth.GLOBAL_PERMS, server: auth.SERVER_PERMS, presets: auth.ROLE_PRESETS }));
 
 // Live: Benutzer-Seiten aller Verwalter + Browser des betroffenen Kontos (1.6.0)
@@ -298,6 +300,14 @@ r.post('/storage/cleanup', json, requirePerm('panel.settings'), A(async (req) =>
   const removed = await storage.enforceBackups();
   auth.audit(req.user, 'storage.cleanup', freed);
   return { freed, removedBackups: removed.length };
+}));
+// Backups endgültig gelöschter Server löschen, mehrere auf einmal (1.11.0) – gleiche Rechte wie „Endgültig löschen“ im Papierkorb
+r.post('/storage/old-backups/delete', json, requirePerm('trash.purge'), A(async (req) => {
+  const ids = Array.isArray((req.body || {}).ids) ? req.body.ids.map(String) : [];
+  const gone = await require('../core/leftovers').removeOldBackups(ids);
+  if (!gone.length) throw new HttpError(404, 'Backups nicht gefunden');
+  auth.audit(req.user, 'storage.oldBackups', { names: gone.map((b) => b.name || require('../core/i18n').tr('Unbekannter Server')).slice(0, 20) });
+  return { freed: gone.reduce((a, b) => a + b.size, 0), count: gone.length };
 }));
 r.post('/storage/replan', requirePerm('panel.settings'), A(async () => storage.replan('manual')));
 

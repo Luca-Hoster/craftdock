@@ -60,7 +60,7 @@ r.put('/import', requirePerm('servers.create'), A(async (req) => {
     const job = { userId: req.user.id, state: 'running' };
     importJobs.set(jobId, job);
     importFrom(staged.path, fileName, req.query, req.user)
-      .then((inst) => { job.state = 'done'; job.result = view(inst, req.user); }, (e) => { job.state = 'error'; job.error = e.message || 'Import fehlgeschlagen'; })
+      .then((inst) => { job.state = 'done'; job.result = view(inst, req.user); }, (e) => { job.state = 'error'; job.error = e.message || 'Import fehlgeschlagen'; require('../core/apilive').failLate(req.apiStore, 'server.import', job.error); })
       .finally(() => { staged.done(); setTimeout(() => importJobs.delete(jobId), 3600e3).unref(); });
     return { id: jobId, importing: true };
   }
@@ -227,6 +227,7 @@ r.post('/:sid/clone', json, requirePerm('servers.create'), srv('files.read'), A(
   cfg.rconPort = await manager.allocPort(35565, { avoid: [cfg.port] });
   await fsp.cp(src.dir, P.server(cfg.id), { recursive: true });
   db.data.servers.push(cfg);
+  auth.grantCreated(req.user, cfg.id);
   db.save();
   const { Instance } = require('../mc/instance');
   manager.instances.set(cfg.id, new Instance(cfg));
@@ -252,7 +253,7 @@ r.post('/:sid/power', json, srv('power'), A(async (req) => {
 r.post('/:sid/command', json, srv('console.write'), A(async (req) => {
   const cmd = String((req.body || {}).command || '').slice(0, 1000);
   req.inst.command(cmd, req.user.username);
-  if (!/^(say|tell|msg|me)\b/i.test(cmd)) auth.audit(req.user, 'server.command', { cmd: cmd.slice(0, 200) }, req.inst.id);
+  if (!/^\/?(minecraft:)?(say|tell|msg|w|me|teammsg|tm|tellraw)\b/i.test(cmd)) auth.audit(req.user, 'server.command', { cmd: cmd.slice(0, 200) }, req.inst.id);
   return { ok: true };
 }));
 
@@ -718,7 +719,8 @@ async function mojangUuid(name) {
 }
 r.post('/:sid/players/action', json, srv('players'), A(async (req) => {
   const i = req.inst;
-  const { action, name, reason = '', value } = req.body || {};
+  const { action, name, value } = req.body || {};
+  const reason = String((req.body || {}).reason || '').replace(/[\r\n]+/g, ' ').slice(0, 250);
   if (!/^[A-Za-z0-9_.]{2,16}$/.test(name || '') && action !== 'whitelist-toggle') throw new HttpError(400, 'Ungültiger Spielername');
   const online = i.state === 'online';
   const cmds = {
@@ -750,7 +752,7 @@ r.post('/:sid/players/action', json, srv('players'), A(async (req) => {
       await fsp.writeFile(path.join(i.dir, f), JSON.stringify(list, null, 2));
     } else throw new HttpError(409, 'Diese Aktion geht nur, wenn der Server läuft');
   }
-  auth.audit(req.user, 'players.' + action, { name, reason }, i.id);
+  auth.audit(req.user, 'players.' + action, { name, reason: action === 'message' ? undefined : reason }, i.id);
   return { ok: true };
 }));
 

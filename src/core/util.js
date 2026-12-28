@@ -24,7 +24,8 @@ async function fetchJson(url, { ttl = 10 * 60e3, headers = {}, text = false } = 
     res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new Error(`HTTP ${res.status} bei ${url}`);
     const v = text ? await res.text() : await res.json();
-    memCache.set(url, { t: Date.now(), v });
+    memCache.delete(url); memCache.set(url, { t: Date.now(), v });
+    if (memCache.size > 300) memCache.delete(memCache.keys().next().value); // die am längsten nicht erneuerte Antwort (1.11.0)
     diskCacheWrite(url, v);
     return v;
   } catch (e) {

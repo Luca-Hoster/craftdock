@@ -119,7 +119,10 @@ async function create({ sid, serverName, user, content, source, hours }) {
     // Platz VOR dem Schreiben schaffen: je Konto und je Server höchstens 5 (ältester des Kontos bzw. Servers geht)
     const metas = (await all()).sort((a, b) => a.created - b.created);
     const mine = metas.filter((m) => m.userId === user.id);
-    for (const m of mine.slice(0, Math.max(0, mine.length - PER_USER + 1))) await remove(m.id);
+    const over = mine.slice(0, Math.max(0, mine.length - PER_USER + 1));
+    // Begrenzter API-Schlüssel: nie Links von Servern verdrängen, die er nicht steuern darf (1.11.0)
+    if (user.key && over.some((m) => !auth.has(user, 'view', m.sid))) throw new HttpError(409, 'Zu viele geteilte Logs – bitte erst alte Links löschen');
+    for (const m of over) await remove(m.id);
     const onServer = (await all()).filter((m) => m.sid === sid).sort((a, b) => a.created - b.created);
     for (const m of onServer.slice(0, Math.max(0, onServer.length - PER_SERVER + 1))) await remove(m.id);
     const total = (await all()).reduce((a, m) => a + (m.size || 0), 0);

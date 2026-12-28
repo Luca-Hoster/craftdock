@@ -104,6 +104,7 @@ async function create(opts, user) {
   // Welt-Art (1.6.0): nur was die Version kennt – geprüft gegen die Liste aus dem Spiel; wirkt beim ersten Start
   if (opts.worldGen && !loader.proxy) cfg.worldGen = await require('./worldgen').resolve(opts.version, opts.worldGen).catch(() => null);
   db.data.servers.push(cfg);
+  auth.grantCreated(user, sid);
   db.save();
   const inst = new Instance(cfg);
   instances.set(sid, inst);
@@ -267,7 +268,10 @@ async function remove(inst, user, { keepBackups = true } = {}) {
   await fsp.mkdir(tdir, { recursive: true });
   await moveToTrash(inst.dir, path.join(tdir, 'files'), tdir);
   await fsp.writeFile(path.join(tdir, 'meta.json'), JSON.stringify({ kind: 'server', cfg, players: db.data.players[cfg.id] || {}, deletedAt: Date.now(), by: user && user.username }));
+  // Name zu den Backups legen – sie bleiben auch nach dem endgültigen Löschen und müssen zuzuordnen sein (1.11.0)
+  if (fs.existsSync(P.serverBackups(cfg.id))) await fsp.writeFile(path.join(P.serverBackups(cfg.id), 'name.json'), JSON.stringify({ name: cfg.name })).catch(() => {});
   inst.clearMonitors();
+  inst.metrics.close();
   instances.delete(cfg.id);
   db.data.servers = db.data.servers.filter((s) => s.id !== cfg.id);
   db.data.schedules = db.data.schedules.filter((s) => s.serverId !== cfg.id);
@@ -354,8 +358,9 @@ async function trashPurgeMany(ids, { orphans = false } = {}) {
 
 async function trashPurge(tid) {
   if (tid) return fsp.rm(path.join(TRASH, path.basename(tid)), { recursive: true, force: true });
-  // Automatisch: älter als 14 Tage
-  for (const t of await trashList()) if (Date.now() - t.deletedAt > 14 * 864e5) await fsp.rm(path.join(TRASH, t.id), { recursive: true, force: true });
+  // Automatisch: nach der eingestellten Zeit (bis 1.10.0 fest nach 14 Tagen, auch wenn mehr eingestellt war)
+  const days = require('../core/storage').settings().trashDays || 7;
+  for (const t of await trashList()) if (Date.now() - t.deletedAt > days * 864e5) await fsp.rm(path.join(TRASH, t.id), { recursive: true, force: true });
   for (const t of await trashOrphans(24 * 3600e3)) await fsp.rm(path.join(TRASH, t.id), { recursive: true, force: true });
 }
 
