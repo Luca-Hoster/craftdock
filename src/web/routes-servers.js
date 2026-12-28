@@ -116,6 +116,7 @@ r.get('/:sid', srv(), A(async (req) => {
   const webLinks = await hooks.webLinks(req.inst).catch(() => []);
   const v = view(req.inst, req.user);
   v.webLinks = webLinks;
+  if (webLinks.length) v.publicBase = publicUrl(); // für den öffentlichen Karten-Link (leer = Adresse im Browser)
   v.dir = req.inst.dir;
   return v;
 }));
@@ -964,7 +965,12 @@ r.get('/:sid/logs/read', srv('console.read'), A(async (req) => ({ content: await
 
 // ---------- Log teilen (eigenes System im Panel, ersetzt mclo.gs – siehe logshare.js) ----------
 const logshare = require('./logshare');
-const publicBase = (req) => String(db.data.settings.publicUrl || '').replace(/\/+$/, '') || `${req.protocol}://${req.get('host')}`;
+// Öffentliche Adresse des Panels; ohne http(s):// eingetragen gilt https
+function publicUrl() {
+  const u = String(db.data.settings.publicUrl || '').trim().replace(/\/+$/, '');
+  return !u || /^https?:\/\//i.test(u) ? u : 'https://' + u;
+}
+const publicBase = (req) => publicUrl() || `${req.protocol}://${req.get('host')}`;
 const shareView = (req, m) => ({ id: m.id, url: `${publicBase(req)}/log/${m.id}`, created: m.created, expires: m.expires, size: m.size, source: m.source, mine: m.userId === req.user.id, canDelete: logshare.mayDelete(req.user, m, req.inst.cfg) });
 r.post('/:sid/logs/share', json, srv('console.read'), A(async (req) => {
   const inst = req.inst;

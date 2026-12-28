@@ -1,6 +1,6 @@
 import { api, live } from '../../api.js';
 import { S } from '../../state.js';
-import { h, ic, mount, bytes, num, duration, ago, timeStr, segmented, toastError, toast, copyText, busy, playerHead, empty, toggle, esc, extImg, t } from '../../ui.js';
+import { h, ic, mount, bytes, num, duration, ago, timeStr, segmented, toastError, toast, copyText, copyField, busy, playerHead, empty, toggle, esc, extImg, t } from '../../ui.js';
 import { LineChart, ring, tpsColor, color } from '../../chart.js';
 import { motdToHtml } from '../../ansi.js';
 import { go } from '../../app.js';
@@ -99,19 +99,34 @@ export default async function overview(ctx) {
         h('div.row.top', {}, favicon, motdEl),
         h('p.tiny.faint.mt-8', {}, 'So sieht dein Server in der Serverliste aus.'))),
     links);
+  let linkSig = '';
   const renderConn = async () => {
     const v = s();
     const st = v.stats || {};
     motdEl.innerHTML = motdToHtml(st.motd) || esc('A Minecraft Server');
     if (st.favicon) favicon.src = st.favicon; else favicon.removeAttribute('src');
     const full = await api.get(`/servers/${sid}`).catch(() => null);
-    const wl = (full && full.webLinks) || [];
+    if (!full) return;
+    const wl = full.webLinks || [], open = !!full.mapPublic;
+    // Öffentliche Adresse des Panels, sonst die aus der Adresszeile (die gilt evtl. nur im Heimnetz)
+    const pub = `${full.publicBase || location.origin}/pub/map/${sid}/`;
+    const home = /^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[|[^/.:]+(:\d+)?\/|[^/]+\.(local|lan|home|localhost|fritz\.box)[:/])/i.test(pub);
+    // Nur bei Änderungen neu aufbauen – sonst ginge alle 30 s eine Markierung im Link verloren
+    const sig = JSON.stringify([wl, open, pub]);
+    if (sig === linkSig) return;
+    linkSig = sig;
     // Name links (wird nie überdeckt), Schalter + „Öffnen“ rechts – am Handy rutschen sie zusammen darunter
     mount(links, wl.map((w) => h('div.row.mt-8.map-row', { style: { padding: '10px 12px', borderRadius: '10px', background: 'var(--card-2)' } },
       h('div.addon-icon.sm', {}, extImg(w.icon) ? h('img', { src: extImg(w.icon) }) : ic('map')), h('div.map-name', {}, h('b', {}, w.title), h('div.tiny.muted', {}, `Webkarte · Port ${w.port}`)),
       h('div.row.map-ctrl', {},
-        perms.includes('settings') ? h('label.row.tiny.muted', { title: 'Ohne Anmeldung erreichbar unter /pub/map/…' }, 'Öffentlich', toggle(!!v.mapPublic, async (on) => { await api.patch(`/servers/${sid}`, { mapPublic: on }).catch(toastError); v.mapPublic = on; if (on) copyText(`${location.origin}/pub/map/${sid}/`); })) : null,
-        h('a.btn.sm', { href: `/map/${sid}/`, target: '_blank', rel: 'noopener' }, ic('external'), 'Öffnen')))));
+        perms.includes('settings') ? h('label.row.tiny.muted', { title: 'Karte ohne Anmeldung ansehen lassen' }, 'Öffentlich', toggle(open, async (on, input) => {
+          input.disabled = true;
+          try { await api.patch(`/servers/${sid}`, { mapPublic: on }); await renderConn(); } catch (e) { input.checked = !on; toastError(e); }
+          input.disabled = false;
+        })) : null,
+        h('a.btn.sm', { href: open ? pub : `/map/${sid}/`, target: '_blank', rel: 'noopener' }, ic('external'), 'Öffnen')),
+      open ? h('div.map-link', {}, h('div.tiny.muted', {}, 'Öffentlicher Link – ohne Anmeldung'), copyField(pub),
+        home ? h('div.tiny.faint', {}, 'Dieser Link geht nur in deinem Netzwerk. Für alle erreichbar wird er unter Einstellungen → Öffentlich machen.') : null) : null)));
   };
 
   // ---------- Kennzahlen ----------

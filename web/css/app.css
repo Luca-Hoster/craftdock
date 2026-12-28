@@ -1047,6 +1047,9 @@ tr.skel-row td { border-bottom-color: transparent; }
 .map-row { flex-wrap: wrap; row-gap: 10px; }
 .map-row .map-name { flex: 1 1 110px; min-width: 0; }
 .map-row .map-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-row .map-link { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.map-row .map-link .input { flex: 1 1 auto; min-width: 0; text-overflow: ellipsis; }
+.map-row .map-link .btn { flex: none; }
 .map-row .map-ctrl { margin-left: auto; gap: 10px; flex: none; }
 /* Aktive Sitzungen: „Abmelden“ bleibt in der Zeile, am Handy nur als Symbol; Liste aufklappbar */
 .list-item.sess { flex-wrap: nowrap; }
