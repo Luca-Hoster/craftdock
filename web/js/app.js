@@ -251,7 +251,7 @@ const renderNav = debounce(() => {
 
 function highlightNav(path) {
   if (!shell) return;
-  for (const a of shell.app.querySelectorAll('.nav-item')) {
+  for (const a of shell.app.querySelectorAll('.nav-item[data-path]')) { // nicht die Bereiche in den Einstellungen
     const p = a.dataset.path;
     a.classList.toggle('active', p === '/' ? path === '/' : path === p || path.startsWith(p + '/'));
   }

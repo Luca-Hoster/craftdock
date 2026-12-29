@@ -201,7 +201,7 @@ const VIEWS = {
       let big, sub, color = null;
       if (f.state === 'learning') {
         big = 'Prognose wird gelernt';
-        sub = f.since ? `CraftDock misst seit ${ago(f.since)} alle 6 Stunden. Erste Prognose ab ca. ${day(f.readyAt)}.` : `CraftDock misst ab jetzt alle 6 Stunden. Erste Prognose ab ca. ${day(f.readyAt)}.`;
+        sub = f.since ? `CraftDock misst seit dem ${day(f.since)} alle 6 Stunden. Erste Prognose ab ca. ${day(f.readyAt)}.` : `CraftDock misst ab jetzt alle 6 Stunden. Erste Prognose ab ca. ${day(f.readyAt)}.`;
       } else if (f.state === 'stable') {
         big = 'Platz reicht auf absehbare Zeit';
         sub = 'In den letzten 30 Tagen ist kaum etwas dazugekommen (weniger als 50 MB pro Tag).';

@@ -53,7 +53,10 @@ export function editKey(key, done) {
     } catch (e) { toastError(e); }
   };
   const field = (label, el) => h('label.col.gap-6', {}, h('span.small', { style: { fontWeight: 570 } }, label), el);
+  const state = () => JSON.stringify([name.value.trim(), limited, [...picked].sort(), pw.value, create]);
+  const first = state();
   const sh = sheet({
+    dirty: () => state() !== first,
     title: key ? 'API-Schlüssel bearbeiten' : 'Neuer API-Schlüssel', icon: 'key',
     subtitle: key ? 'Der Schlüssel selbst bleibt gleich.' : null,
     body: h('form.ak-form.col.gap-16', { onsubmit: (e) => { e.preventDefault(); save(ok); } },
@@ -61,7 +64,7 @@ export function editKey(key, done) {
       h('div.col.gap-12', {}, h('span.small', { style: { fontWeight: 570 } }, 'Was darf er steuern?'),
         segmented([{ value: 'some', label: 'Nur bestimmte Server' }, { value: 'all', label: 'Alles' }], limited ? 'some' : 'all', (v) => { limited = v === 'some'; draw(); }), area),
       field('Dein Passwort zur Bestätigung', pw), h('button.hidden', { type: 'submit' })),
-    foot: (a) => [h('button.btn', { onclick: () => a.close() }, 'Abbrechen'), h('button.btn.primary', { onclick: (e) => save(e.currentTarget) }, key ? 'Speichern' : 'Erstellen')],
+    foot: (a) => [h('button.btn', { onclick: () => a.tryClose() }, 'Abbrechen'), h('button.btn.primary', { onclick: (e) => save(e.currentTarget) }, key ? 'Speichern' : 'Erstellen')],
   });
   const ok = sh.foot.querySelector('.btn.primary');
 }

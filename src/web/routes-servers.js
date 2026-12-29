@@ -823,6 +823,7 @@ r.post('/:sid/backups/cancel', srv('backups'), A(async (req) => {
   return { ok: true };
 }));
 r.post('/:sid/backups/:bid/restore', json, srv('backups'), A(async (req) => {
+  await backups.checkRestore(req.inst, req.params.bid);
   auth.audit(req.user, 'backup.restore', { id: req.params.bid }, req.inst.id);
   backups.restore(req.inst, req.params.bid, { safety: (req.body || {}).safety !== false, by: req.user.username }).catch(() => {});
   return { ok: true };

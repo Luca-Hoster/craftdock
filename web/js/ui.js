@@ -95,7 +95,7 @@ export const toastError = (e, title = 'Fehler') => toast(title, e && e.message ?
 
 // ---------- Sheets (Dialoge) ----------
 const openSheets = [];
-export function sheet({ title, subtitle, body, foot, size = '', onClose, dismissable = true, icon: ico } = {}) {
+export function sheet({ title, subtitle, body, foot, size = '', onClose, dismissable = true, icon: ico, dirty } = {}) {
   const overlay = h('div.overlay');
   const el = h('div.sheet' + (size ? '.' + size : ''));
   const close = (v) => {
@@ -105,7 +105,12 @@ export function sheet({ title, subtitle, body, foot, size = '', onClose, dismiss
     setTimeout(() => overlay.remove(), 220);
     onClose && onClose(v);
   };
-  const api = { el, overlay, close, body: null, foot: null, setBusy: (b) => el.classList.toggle('busy', b) };
+  // dirty(): Eingaben im Fenster nicht durch einen Klick daneben oder Escape verlieren (1.12.2)
+  const tryClose = async () => {
+    if (dirty && dirty() && !(await confirm({ title: 'Änderungen verwerfen?', text: 'Du hast etwas geändert und noch nicht gespeichert.', ok: 'Verwerfen', cancel: 'Weiter bearbeiten', danger: true }))) return;
+    close();
+  };
+  const api = { el, overlay, close, tryClose, body: null, foot: null, setBusy: (b) => el.classList.toggle('busy', b) };
   if (title) el.append(h('div.sheet-head', {}, ico ? h('div.card-title-icon', { style: { background: 'var(--accent)', width: '34px', height: '34px', borderRadius: '9px' } }, ic(ico)) : null, h('div.grow', {}, h('h2', {}, title), subtitle ? h('p', {}, subtitle) : null)));
   api.body = h('div.sheet-body', {}, typeof body === 'function' ? body(api) : body);
   el.append(api.body);
@@ -114,14 +119,14 @@ export function sheet({ title, subtitle, body, foot, size = '', onClose, dismiss
     el.append(api.foot);
   }
   overlay.append(el);
-  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay && dismissable) close(); });
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay && dismissable) tryClose(); });
   document.body.append(overlay);
   openSheets.push(api);
   setTimeout(() => { const f = el.querySelector('[autofocus], input:not([type=hidden]):not([disabled]), textarea'); if (f) f.focus(); else if (!el.contains(document.activeElement)) { el.tabIndex = -1; el.focus({ preventScroll: true }); } }, 60); // ohne Eingabefeld: Fenster selbst, damit Tab/Enter nicht dahinter landen
   return api;
 }
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && openSheets.length && !document.querySelector('.menu, .spotlight-overlay')) openSheets[openSheets.length - 1].close();
+  if (e.key === 'Escape' && openSheets.length && !document.querySelector('.menu, .spotlight-overlay')) openSheets[openSheets.length - 1].tryClose();
 });
 
 // Dialog-/Beschreibungstexte: nur <b>, <i>, <br> und <code> erlaubt – alles andere wird als Text angezeigt.

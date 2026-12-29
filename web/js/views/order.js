@@ -9,10 +9,18 @@ import { serverIcon } from './common.js';
 const raw = (s) => document.createTextNode(s);
 const groupName = (g) => raw(g.id ? g.name : t('Weitere Server'));
 
+// Nach dem Neuzeichnen dort weitermachen, wo man war (Tastatur) – nur wenn der Fokus dabei verloren ging
+function refocus(sel) {
+  setTimeout(() => {
+    const el = document.activeElement === document.body || !document.activeElement ? document.querySelector(sel) : null;
+    if (el) el.focus({ preventScroll: true });
+  }, 120);
+}
+
 // Überschrift zum Auf- und Zuklappen (Seitenleiste und Übersicht)
 export function groupHead(g, cls) {
   const on = g.servers.filter((s) => s.state === 'online').length;
-  return h('button.group-head.' + cls + (g.closed ? '.closed' : ''), { type: 'button', 'aria-expanded': String(!g.closed), onclick: () => S.toggleGroup(g.id) },
+  return h('button.group-head.' + cls + (g.closed ? '.closed' : ''), { type: 'button', 'aria-expanded': String(!g.closed), dataset: { gid: g.id }, onclick: () => { S.toggleGroup(g.id); refocus(`.group-head.${cls}[data-gid="${g.id}"]`); } },
     ic('chevronDown'), h('span.ellipsis', {}, groupName(g)), h('span.group-count', { title: 'Online / gesamt' }, `${on}/${g.servers.length}`));
 }
 
@@ -40,6 +48,7 @@ export function openOrder() {
     if (from === to && sort !== 'own') { sort = 'own'; seg.set('own'); hint(); }
     resort();
     draw();
+    refocus(`.order-row[data-id="${id}"] .icon-btn`);
   }
   function moveGroup(g, d) {
     const i = groups.indexOf(g);
@@ -48,6 +57,7 @@ export function openOrder() {
     groups.splice(i, 1);
     groups.splice(j, 0, g);
     draw();
+    refocus(`.order-group[data-id="${g.id}"] .icon-btn`);
   }
   const newId = () => 'g' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
   async function addGroup(serverId) {
@@ -168,9 +178,11 @@ export function openOrder() {
 
   hint();
   draw();
+  const first = JSON.stringify(current());
   sheet({
+    dirty: () => JSON.stringify(current()) !== first,
     title: 'Server ordnen', subtitle: 'Gruppen und Reihenfolge in Seitenleiste und Übersicht', icon: 'list',
     body: h('div.col.gap-12', {}, h('div.row.wrap', {}, h('span.small.muted', {}, 'Sortieren nach'), seg, h('span.spacer'), h('button.btn.sm', { onclick: () => addGroup() }, ic('plus'), 'Neue Gruppe')), hintEl, listEl),
-    foot: (a) => [h('button.btn', { onclick: () => a.close() }, 'Abbrechen'), h('button.btn.primary', { onclick: (e) => save(e.currentTarget, a.close) }, 'Speichern')],
+    foot: (a) => [h('button.btn', { onclick: () => a.tryClose() }, 'Abbrechen'), h('button.btn.primary', { onclick: (e) => save(e.currentTarget, a.close) }, 'Speichern')],
   });
 }

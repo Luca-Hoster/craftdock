@@ -18,13 +18,9 @@ const running = new Map();
 const KEEP_ON_RESTORE = ['logs', 'crash-reports', 'cache'];
 
 function dir(inst) { return P.serverBackups(inst.id); }
-async function index(inst) {
-  try { return JSON.parse(await fsp.readFile(path.join(dir(inst), 'index.json'), 'utf8')); } catch { return []; }
-}
-async function saveIndex(inst, list) {
-  await fsp.mkdir(dir(inst), { recursive: true });
-  await fsp.writeFile(path.join(dir(inst), 'index.json'), JSON.stringify(list, null, 1));
-}
+const backupIndex = require('../core/backupindex');
+const index = (inst) => backupIndex.read(inst.id);
+const editIndex = (inst, fn) => backupIndex.edit(inst.id, fn);
 
 function waitSaved(inst, ms = 30000, signal) {
   return new Promise((resolve) => {
@@ -36,6 +32,7 @@ function waitSaved(inst, ms = 30000, signal) {
   });
 }
 
+const BUSY = 'Gerade wird ein Backup wiederhergestellt – bitte warten';
 const cancelledError = () => Object.assign(new Error('Backup abgebrochen'), { status: 409, cancelled: true });
 
 // Packt den Serverordner in die Datei – abbrechbar: dann wird nichts Neues mehr gelesen, die Datei geschlossen
@@ -67,8 +64,9 @@ function setTask(inst, task) {
   bus.emit('task', inst.id, task);
 }
 
-async function create(inst, { note = '', auto = false, by = null, exclude, onStart } = {}) {
+async function create(inst, { note = '', auto = false, by = null, exclude, onStart, restoreOf } = {}) {
   if (running.has(inst.id)) throw Object.assign(new Error('Es läuft bereits ein Backup'), { status: 409 });
+  if (inst.restoring && !restoreOf) throw Object.assign(new Error(BUSY), { status: 409 });
   const bid = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '-' + id(2);
   const file = path.join(dir(inst), bid + '.tar.gz');
   // Sofort belegen – sonst starten zwei schnelle Klicks während der Prüfungen zwei Backups
@@ -136,10 +134,10 @@ async function create(inst, { note = '', auto = false, by = null, exclude, onSta
     job.packed = true;
     const size = (await fsp.stat(file)).size;
     const entry = { id: bid, file: bid + '.tar.gz', size, created: Date.now(), note, auto, by, duration: Date.now() - t0, files: total, locked: false, software: { type: inst.cfg.type, mcVersion: inst.cfg.mcVersion, build: inst.cfg.build } };
-    const list = await index(inst);
-    list.unshift(entry);
-    await saveIndex(inst, list);
-    await enforceRetention(inst);
+    // Merken, wofür es angelegt wurde: Bricht das Wiederherstellen ab, ist es überflüssig und kommt wieder weg
+    if (restoreOf) entry.restoreOf = restoreOf;
+    await editIndex(inst, (list) => [entry, ...list]);
+    if (!restoreOf) await enforceRetention().catch((e) => console.warn('[Backup] Aufräumen:', e.message));
     inst.event('backup', { id: bid, size });
     inst.panel(`Backup erstellt ✓ (${(size / 1048576).toFixed(1)} MB in ${((Date.now() - t0) / 1000).toFixed(1)}s)`);
     return entry;
@@ -163,30 +161,58 @@ async function enforceRetention() {
   if (removed.length) bus.emit('backupsPruned', removed.length);
 }
 
-async function restore(inst, bid, { safety = db.data.settings.safetyBackups !== false, by } = {}) {
-  const list = await index(inst);
-  const b = list.find((x) => x.id === bid);
+// Prüfungen vor dem Wiederherstellen – die Oberfläche bekommt den Grund sofort als Meldung
+async function checkRestore(inst, bid) {
+  const b = (await index(inst)).find((x) => x.id === bid);
   if (!b) throw Object.assign(new Error('Backup nicht gefunden'), { status: 404 });
+  if (inst.restoring) throw Object.assign(new Error(BUSY), { status: 409 });
+  if (running.has(inst.id)) throw Object.assign(new Error('Es läuft bereits ein Backup'), { status: 409 });
+  return b;
+}
+async function restore(inst, bid, opts = {}) {
+  const b = await checkRestore(inst, bid);
+  // Ab hier bis zum Setzen kein await: Ein zweiter Klick kommt nicht mehr dazwischen (1.12.1). Solange startet der Server
+  // auch nicht (instance.start) und es läuft kein anderes Backup
+  inst.restoring = true;
   const wasRunning = !!inst.proc;
-  if (wasRunning) await inst.stop('restore');
+  let noStart = false;
+  storage.inUse.add(bid);
+  try {
+    if (wasRunning) await inst.stop('restore');
+    await doRestore(inst, b, opts);
+  } catch (e) {
+    noStart = !!e.noStart;
+    throw e;
+  } finally {
+    // Erst jetzt darf die Aufbewahrung dieses Backup wieder wegräumen. Der Server läuft danach weiter wie vorher –
+    // auch wenn das Wiederherstellen nicht geklappt hat
+    storage.inUse.delete(bid);
+    inst.restoring = false;
+    await enforceRetention().catch(() => {});
+    if (wasRunning && !noStart) inst.start('restore').catch(() => {});
+  }
+}
+async function doRestore(inst, b, { safety = db.data.settings.safetyBackups !== false, by } = {}) {
+  const bid = b.id;
+  let s = null;
+  // Nichts verändert -> das Sicherheits-Backup ist nur eine Kopie und würde bloß ein echtes Backup verdrängen
+  const dropSafety = () => (s ? discard(inst, s.id).catch(() => {}) : null);
   if (safety) {
     inst.panel('Erstelle Sicherheits-Backup des aktuellen Stands …');
-    let s;
-    try { s = await create(inst, { note: `Automatisch vor Wiederherstellung von ${bid}`, auto: true, by }); } catch (e) {
-      // Sicherheits-Backup abgebrochen/fehlgeschlagen -> nichts wiederherstellen, Server wie vorher wieder starten
+    try { s = await create(inst, { note: `Automatisch vor Wiederherstellung von ${bid}`, auto: true, by, restoreOf: bid }); } catch (e) {
+      // Sicherheits-Backup abgebrochen/fehlgeschlagen -> nichts wiederherstellen
       inst.panel('Wiederherstellung nicht durchgeführt – der aktuelle Stand bleibt');
-      if (wasRunning) inst.start('restore').catch(() => {});
       throw e;
     }
     // Sicherheits-Backup sperren, damit die Aufbewahrung es nicht sofort löscht
-    const l2 = await index(inst);
-    const e = l2.find((x) => x.id === s.id);
-    if (e) { e.locked = true; await saveIndex(inst, l2); }
+    await update(inst, s.id, { locked: true });
   }
+  let moved = false;
   setTask(inst, { type: 'restore', label: 'Backup wird wiederhergestellt', progress: 10 });
   const old = inst.dir + '.restore-old-' + Date.now();
   try {
     await fsp.rename(inst.dir, old);
+    moved = true;
     await fsp.mkdir(inst.dir, { recursive: true });
     await tar.x({ file: path.join(dir(inst), b.file), cwd: inst.dir, filter: tarPlainOnly });
     // Ausgeschlossene Ordner (Logs etc.) vom alten Stand übernehmen
@@ -195,6 +221,8 @@ async function restore(inst, bid, { safety = db.data.settings.safetyBackups !== 
     }
     if (b.software && b.software.type === inst.cfg.type) Object.assign(inst.cfg, { mcVersion: b.software.mcVersion, build: b.software.build });
     db.save(true);
+    // Ab jetzt ist das Sicherheits-Backup der einzige Weg zurück – es bleibt
+    if (s) await editIndex(inst, (list) => { const e = list.find((x) => x.id === s.id); if (!e) return null; delete e.restoreOf; return list; });
     // Ab hier gilt der neue Stand: alter Ordner heißt jetzt „fertig“ – bricht das Löschen ab, räumt der
     // nächste Panel-Start ihn weg (recoverRestores), statt den neuen Stand zurückzudrehen
     const doneDir = old.replace('.restore-old-', '.restore-done-');
@@ -203,33 +231,57 @@ async function restore(inst, bid, { safety = db.data.settings.safetyBackups !== 
     inst.panel(`Backup ${bid} wiederhergestellt ✓`);
     inst.event('restore', { id: bid });
   } catch (e) {
-    // Rückfall: alten Stand zurückholen
-    await fsp.rm(inst.dir, { recursive: true, force: true }).catch(() => {});
-    await fsp.rename(old, inst.dir).catch(() => {});
-    inst.panel('Wiederherstellung fehlgeschlagen, alter Stand bleibt erhalten: ' + e.message);
+    // Rückfall: alten Stand zurückholen – nur wenn er wirklich schon weggeschoben war (sonst liegt er noch an seinem Platz)
+    let back = !moved;
+    if (moved) {
+      await fsp.rm(inst.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+      for (let i = 0; i < 10 && !back; i++) {
+        try { await fsp.rename(old, inst.dir); back = true; } catch { await new Promise((r) => setTimeout(r, 300)); }
+      }
+    }
+    if (back) {
+      await dropSafety();
+      inst.panel('Wiederherstellung fehlgeschlagen, alter Stand bleibt erhalten: ' + e.message);
+    } else {
+      e.noStart = true; // ohne Serverordner nicht starten – der nächste Neustart holt ihn zurück (recoverRestores)
+      inst.panel('Wiederherstellung fehlgeschlagen: ' + e.message);
+      inst.panel('Der alte Stand ließ sich noch nicht zurücklegen, eine andere Anwendung benutzt den Ordner. Er ist sicher und kommt beim nächsten Neustart von CraftDock zurück.');
+    }
     throw e;
   } finally {
     setTask(inst, null);
   }
-  if (wasRunning) inst.start('restore').catch(() => {});
 }
 
-async function remove(inst, bid) {
-  const list = await index(inst);
-  const b = list.find((x) => x.id === bid);
-  if (!b) return;
-  if (b.locked) throw Object.assign(new Error('Backup ist gesperrt – erst entsperren'), { status: 409 });
-  await fsp.rm(path.join(dir(inst), b.file), { force: true });
-  await saveIndex(inst, list.filter((x) => x.id !== bid));
+function remove(inst, bid) {
+  return editIndex(inst, async (list) => {
+    const b = list.find((x) => x.id === bid);
+    if (!b) return null;
+    if (storage.inUse.has(bid)) throw Object.assign(new Error('Dieses Backup wird gerade wiederhergestellt'), { status: 409 });
+    if (b.locked) throw Object.assign(new Error('Backup ist gesperrt – erst entsperren'), { status: 409 });
+    await fsp.rm(path.join(dir(inst), b.file), { force: true });
+    return list.filter((x) => x.id !== bid);
+  });
+}
+// Sicherheits-Backup einer abgebrochenen Wiederherstellung wegwerfen
+function discard(inst, bid) {
+  return editIndex(inst, async (list) => {
+    const b = list.find((x) => x.id === bid);
+    if (!b || !b.restoreOf) return null;
+    await fsp.rm(path.join(dir(inst), b.file), { force: true });
+    return list.filter((x) => x.id !== bid);
+  });
 }
 
 async function update(inst, bid, patch) {
-  const list = await index(inst);
-  const b = list.find((x) => x.id === bid);
-  if (!b) throw Object.assign(new Error('Backup nicht gefunden'), { status: 404 });
-  if ('locked' in patch) b.locked = !!patch.locked;
-  if ('note' in patch) b.note = String(patch.note).slice(0, 200);
-  await saveIndex(inst, list);
+  let b;
+  await editIndex(inst, (list) => {
+    b = list.find((x) => x.id === bid);
+    if (!b) throw Object.assign(new Error('Backup nicht gefunden'), { status: 404 });
+    if ('locked' in patch) b.locked = !!patch.locked;
+    if ('note' in patch) b.note = String(patch.note).slice(0, 200);
+    return list;
+  });
   return b;
 }
 
@@ -278,6 +330,11 @@ async function recoverRestores() {
       }
     }
   }
+  // Mitten im Wiederherstellen neu gestartet: Der alte Stand ist da, das Sicherheits-Backup dazu überflüssig – sonst würde
+  // es beim nächsten Aufräumen genau das Backup verdrängen, das man zurückholen wollte
+  for (const inst of manager.instances.values()) {
+    for (const b of await index(inst)) if (b.restoreOf) await discard(inst, b.id).catch(() => {});
+  }
 }
 
 // Laufendes Backup abbrechen – die angefangene Datei löscht create() selbst, sobald sie geschlossen ist
@@ -312,4 +369,4 @@ async function sweepOrphans() {
   return { count, freed };
 }
 
-module.exports = { create, start, cancel, sweepOrphans, recoverRestores, restore, remove, update, index, filePath, running, get DEFAULT_EXCLUDE() { return defaultExclude(); } };
+module.exports = { create, start, cancel, sweepOrphans, recoverRestores, checkRestore, restore, remove, update, index, filePath, running, get DEFAULT_EXCLUDE() { return defaultExclude(); } };

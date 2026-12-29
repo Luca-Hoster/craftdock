@@ -95,17 +95,29 @@ async function allBackups() {
   return out;
 }
 async function removeBackup(sid, bid) {
-  const f = path.join(P.backups, sid, 'index.json');
-  let list = [];
-  try { list = JSON.parse(await fsp.readFile(f, 'utf8')); } catch { return; }
-  const b = list.find((x) => x.id === bid);
-  if (!b) return;
-  await fsp.rm(path.join(P.backups, sid, b.file), { force: true }).catch(() => {});
-  await fsp.writeFile(f, JSON.stringify(list.filter((x) => x.id !== bid), null, 1));
+  let done = false;
+  await backupIndex.edit(sid, async (list) => {
+    const b = list.find((x) => x.id === bid);
+    if (!b || b.locked || inUse.has(bid)) return null; // inzwischen gesperrt oder gebraucht
+    await fsp.rm(path.join(P.backups, sid, b.file), { force: true }).catch(() => {});
+    done = true;
+    return list.filter((x) => x.id !== bid);
+  });
+  return done;
 }
 
+// Backups, die gerade wiederhergestellt werden: nie löschen – sonst räumt die Aufbewahrung nach dem Sicherheits-Backup
+// genau das Backup weg, das zurückgeholt werden soll (1.12.1)
+const inUse = new Set();
+const backupIndex = require('./backupindex');
 // Wird nach jedem Backup und regelmäßig aufgerufen. Liefert gelöschte Backups.
-async function enforceBackups() {
+let enforcing = Promise.resolve([]);
+function enforceBackups() {
+  const job = enforcing.catch(() => {}).then(enforceNow); // nie zwei Durchgänge gleichzeitig
+  enforcing = job;
+  return job;
+}
+async function enforceNow() {
   const st = settings();
   const removed = [];
   const all = await allBackups();
@@ -113,20 +125,23 @@ async function enforceBackups() {
   for (const b of all) (byServer[b.serverId] = byServer[b.serverId] || []).push(b);
   // 1) GFS pro Server
   for (const [sid, list] of Object.entries(byServer)) {
+    // Wiederherstellung läuft oder blieb stecken: Das Sicherheits-Backup liegt nur vorübergehend zusätzlich da – aufgeräumt wird danach
+    if (list.some((b) => inUse.has(b.id) || b.restoreOf)) continue;
     const cfg = db.data.servers.find((s) => s.id === sid);
     const keep = selectKeep(list, st, cfg && cfg.backup && cfg.backup.keep && cfg.backup.keepOverride ? cfg.backup.keep : null);
-    for (const b of list) if (!keep.has(b.id)) { await removeBackup(sid, b.id); removed.push(b); }
+    for (const b of list) if (!keep.has(b.id) && await removeBackup(sid, b.id)) removed.push(b);
   }
+  if (inUse.size) return removed;
   // 2) Globales Budget: älteste zuerst löschen, neuestes pro Server & gesperrte bleiben
   const budget = (st.backupBudgetGB || 50) * GB;
-  let rest = (await allBackups()).sort((a, b) => a.created - b.created);
+  let rest = (await allBackups()).filter((b) => !b.restoreOf).sort((a, b) => a.created - b.created);
   let total = rest.reduce((s, b) => s + (b.size || 0), 0);
   const newest = {};
   for (const b of rest) if (!newest[b.serverId] || b.created > newest[b.serverId].created) newest[b.serverId] = b;
   for (const b of rest) {
     if (total <= budget) break;
     if (b.locked || newest[b.serverId].id === b.id) continue;
-    await removeBackup(b.serverId, b.id);
+    if (!(await removeBackup(b.serverId, b.id))) continue;
     total -= b.size || 0;
     removed.push(b);
   }
@@ -297,7 +312,7 @@ function loadHist() {
   return hist;
 }
 async function sample(force = false) {
-  const list = loadHist();
+  const list = loadHist().filter((p) => p.t <= Date.now()); // Uhr ging vor: sonst käme bis dahin keine Messung mehr
   const last = list[list.length - 1];
   if (!force && last && Date.now() - last.t < HIST_EVERY - 60e3) return null;
   const d = await disk();
@@ -313,13 +328,21 @@ async function sample(force = false) {
   await fsp.rename(tmp, HIST_FILE);
   return pt;
 }
+// Nur Punkte, die zusammenpassen: keine aus der Zukunft, und nach einem Wechsel der Platte zählt erst die neue
+function usable(list, now) {
+  const l = list.filter((p) => p.t <= now);
+  let from = 0;
+  for (let i = 1; i < l.length; i++) if (l[i].total && l[i - 1].total && Math.abs(l[i].total - l[i - 1].total) > l[i - 1].total * 0.05) from = i;
+  return l.slice(from);
+}
 function forecast(d) {
-  const list = loadHist();
   const now = Date.now();
+  const list = usable(loadHist(), now);
   const chart = list.filter((p) => p.t >= now - 90 * DAY).map((p) => [p.t, p.used]);
   if (!list.length) return { state: 'learning', since: null, readyAt: now + 2 * DAY, chart };
   const win = list.filter((p) => p.t >= now - 30 * DAY);
   const first = win[0], last = win[win.length - 1];
+  if (!first) return { state: 'learning', since: null, readyAt: now + 2 * DAY, chart }; // war über 30 Tage aus
   if (win.length < 4 || last.t - first.t < 2 * DAY) return { state: 'learning', since: list[0].t, readyAt: Math.max(list[0].t, first.t) + 2 * DAY, chart };
   // Ausgleichsgerade: belegter Platz über der Zeit (in Tagen) – ein einzelner Ausreißer (großes Backup) zählt nicht voll
   const n = win.length, xs = win.map((p) => (p.t - first.t) / DAY), ys = win.map((p) => p.used);
@@ -378,4 +401,4 @@ function start() {
   setInterval(run, 6 * 3600e3).unref();
 }
 
-module.exports = { sample, forecast, replan, PROFILES, settings, recommend, applyProfile, enforceBackups, ensureSpaceForBackup, cleanup, overview, unusedJava, disk, start, selectKeep };
+module.exports = { inUse, sample, forecast, replan, PROFILES, settings, recommend, applyProfile, enforceBackups, ensureSpaceForBackup, cleanup, overview, unusedJava, disk, start, selectKeep };

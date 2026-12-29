@@ -201,6 +201,7 @@ class Instance {
   // ---------- Start / Stop ----------
   async start(by = 'panel') {
     if (['starting', 'online', 'stopping', 'installing'].includes(this.state)) throw new Error('Server läuft bereits oder ist beschäftigt');
+    if (this.restoring) throw Object.assign(new Error('Gerade wird ein Backup wiederhergestellt – bitte warten'), { status: 409 });
     if (!this.cfg.launch) throw new Error('Server-Software ist noch nicht installiert');
     await this.stopSleeper();
     this.setState('starting');
