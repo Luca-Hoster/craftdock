@@ -2,7 +2,8 @@ import { api, live } from '../api.js';
 import { S } from '../state.js';
 import { h, ic, mount, bytes, num, duration, statusBadge, empty, segmented, countTo, copyField, ago, t } from '../ui.js';
 import { langFlag } from '../i18n.js';
-import { LineChart, ring, color, tpsColor } from '../chart.js';
+import { LineChart, ring, tpsColor } from '../chart.js';
+import { cpuCard } from './cpucard.js';
 import { go, openCreate } from '../app.js';
 import { groupHead, openOrder } from './order.js';
 import { serverIcon, powerButtons, statTile, tpsText, showUpdate } from './common.js';
@@ -69,8 +70,8 @@ export default async function dashboard(ctx) {
   let hostCharts = null;
   if (canSys) {
     const range = { v: '15m' };
-    const cpuBox = h('div.chart-box'), memBox = h('div.chart-box'), netBox = h('div.chart-box.sm');
-    const cores = h('div.cores');
+    const cpu = cpuCard();
+    const memBox = h('div.chart-box'), netBox = h('div.chart-box.sm');
     const diskRing = ring({ value: 0, size: 84, stroke: 9 });
     const memRing = ring({ value: 0, size: 84, stroke: 9, color: '--purple' });
     const cpuRing = ring({ value: 0, size: 84, stroke: 9, color: '--orange' });
@@ -83,26 +84,24 @@ export default async function dashboard(ctx) {
     const ringBox = (r, label) => h('div.col', { style: { alignItems: 'center', gap: '2px' } }, r, h('span.tiny.muted', {}, label));
     const netLegend = h('div.chart-legend', {}, h('span', {}, h('i', { style: { background: 'var(--teal)' } }), 'Empfangen'), h('span', {}, h('i', { style: { background: 'var(--pink)' } }), 'Gesendet'));
     const netNow = h('div.small.muted.tnum');
-    const cpuNow = h('b.tnum'), memNow = h('b.tnum');
+    const memNow = h('b.tnum');
     const ioBox = h('div.chart-box'), ioNow = h('div.small.muted.tnum');
     const diskBody = h('div.col.gap-12', {}, h('div.small.muted', {}, 'Lade …'));
     const seg = segmented([{ value: '15m', label: '15 Min' }, { value: '1h', label: '1 Std' }, { value: '6h', label: '6 Std' }, { value: '24h', label: '24 Std' }, { value: '7d', label: '7 Tage' }], range.v, (v) => { range.v = v; loadHist(); }, { small: true });
     page.append(
       h('div.row.mt-24', { style: { marginBottom: '12px' } }, h('h2.grow', {}, 'System'), seg),
       h('div.grid.c3.stagger', {},
-        h('div.card.span-2', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--orange)' } }, ic('cpu')), h('h3.grow', {}, 'Prozessor'), cpuNow), cpuBox, h('div.mt-12', {}, h('div.tiny.muted', { style: { marginBottom: '6px' } }, 'Auslastung pro Kern'), cores)),
+        cpu.el,
         h('div.card', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--gray)' } }, ic('info')), h('h3', {}, 'Host')), h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px 6px', justifyItems: 'center', marginBottom: '12px' } }, ringBox(cpuRing, 'CPU'), ringBox(tempRing, 'CPU-Temperatur'), ringBox(memRing, 'Arbeitsspeicher'), ringBox(diskRing, 'Speicher')), info, liveInfo),
         h('div.card.span-2', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--purple)' } }, ic('memory')), h('h3.grow', {}, 'Arbeitsspeicher'), memNow), memBox),
         h('div.card', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--teal)' } }, ic('network')), h('h3.grow', {}, 'Netzwerk'), netNow), netBox, h('div.mt-8', {}, netLegend)),
         h('div.card.span-2', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--indigo)' } }, ic('disk')), h('h3.grow', {}, 'Datenträger-I/O'), ioNow), ioBox, h('div.mt-8.chart-legend', {}, h('span', {}, h('i', { style: { background: 'var(--teal)' } }), 'Lesen'), h('span', {}, h('i', { style: { background: 'var(--pink)' } }), 'Schreiben'))),
         h('div.card', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--green)' } }, ic('disk')), h('h3.grow', {}, 'Datenträger')), diskBody)));
-    // Auslastung (%) und Temperatur (°C) teilen sich die Skala 0–100
-    const cpuChart = new LineChart(cpuBox, [{ key: 'cpu', label: 'CPU', color: '--orange', format: (v) => num(v, 1) + ' %' }, { key: 'temp', label: 'Temperatur', color: '--red', format: (v) => num(v, 1) + ' °C' }], { max: 100, hardMax: true, yFormat: (v) => Math.round(v) });
     const memChart = new LineChart(memBox, [{ key: 'memUsed', label: 'Belegt', color: '--purple', format: (v) => bytes(v) }], { yFormat: (v) => bytes(v, 0) });
     const netChart = new LineChart(netBox, [{ key: 'rx', label: 'Empfangen', color: '--teal', format: (v) => bytes(v) + '/s' }, { key: 'tx', label: 'Gesendet', color: '--pink', format: (v) => bytes(v) + '/s' }], { yFormat: (v) => bytes(v, 0) });
     const ioChart = new LineChart(ioBox, [{ key: 'ioR', label: 'Lesen', color: '--teal', format: (v) => bytes(v) + '/s' }, { key: 'ioW', label: 'Schreiben', color: '--pink', format: (v) => bytes(v) + '/s' }], { yFormat: (v) => bytes(v, 0), emptyText: 'Datenträger-Werte gibt es nur auf dem Linux-Server' });
-    charts.push(cpuChart, memChart, netChart, ioChart);
-    hostCharts = { cpuChart, memChart, netChart, range };
+    charts.push(...cpu.charts, memChart, netChart, ioChart);
+    hostCharts = { memChart, netChart, range };
     const sys = await api.get('/panel/system').catch(() => null);
     const setInfo = (i) => mount(info,
       h('div.row', {}, h('span.muted.grow', {}, 'Name'), h('b.ellipsis', {}, i.hostname)),
@@ -115,7 +114,7 @@ export default async function dashboard(ctx) {
     async function loadHist() {
       const m = await api.get('/panel/system/metrics?range=' + range.v).catch(() => null);
       if (!m) return;
-      cpuChart.setData(m.rows, m.fields); memChart.setData(m.rows, m.fields); netChart.setData(m.rows, m.fields); ioChart.setData(m.rows, m.fields);
+      cpu.history(m.rows, m.fields); memChart.setData(m.rows, m.fields); netChart.setData(m.rows, m.fields); ioChart.setData(m.rows, m.fields);
       sparkCpu.setData(m.rows.slice(-120), m.fields.map((f) => (f === 'cpu' ? 'v' : f)), false);
       memChart.opts.max = sys ? sys.info.memTotal : undefined;
     }
@@ -129,15 +128,16 @@ export default async function dashboard(ctx) {
     cleanups.push(() => live.unsub('system'));
     cleanups.push(live.on('system', ({ data: d }) => {
       if (range.v === '15m') {
-        cpuChart.push(d.t, d); memChart.push(d.t, d); netChart.push(d.t, d); ioChart.push(d.t, d);
-        cpuChart.opts.window = memChart.opts.window = netChart.opts.window = ioChart.opts.window = 15 * 60e3;
+        for (const c of cpu.charts) { c.push(d.t, d); c.opts.window = 15 * 60e3; }
+        memChart.push(d.t, d); netChart.push(d.t, d); ioChart.push(d.t, d);
+        memChart.opts.window = netChart.opts.window = ioChart.opts.window = 15 * 60e3;
       }
       sparkCpu.opts.window = 4 * 60e3;
       sparkCpu.push(d.t, { v: d.cpu });
       tCpu.value.innerHTML = `${num(d.cpu, 0)}<small>%</small>`;
       tCpu.sub.textContent = t(`Load ${num(d.load, 2)} · ${d.perCore ? d.perCore.length : ''} Kerne`);
       const ti = d.tempInfo;
-      cpuNow.textContent = num(d.cpu, 1) + ' %' + (ti ? ` · ${num(ti.temp, 0)} °C` : '');
+      cpu.set(d);
       // Temperatur-Farbe: bis 60 °C grün, bis 75 °C orange, darüber (oder nahe der Herstellergrenze) rot
       const hot = ti && (ti.temp >= 80 || (ti.crit && ti.temp >= ti.crit - 10));
       const tcol = !ti ? '--gray' : hot ? '--red' : ti.temp >= 65 ? '--orange' : '--green';
@@ -156,10 +156,6 @@ export default async function dashboard(ctx) {
       ioNow.textContent = d.ioR != null ? t(`Lesen ${bytes(d.ioR)}/s · Schreiben ${bytes(d.ioW)}/s`) : '';
       memRing.set(d.mem, null, bytes(d.memUsed, 0));
       if (d.diskTotal) diskRing.set((d.diskUsed / d.diskTotal) * 100, null, `${bytes(d.diskTotal - d.diskUsed, 0)} frei`);
-      if (d.perCore) {
-        if (cores.children.length !== d.perCore.length) mount(cores, d.perCore.map(() => h('i', { title: '' }, h('b'))));
-        d.perCore.forEach((v, i) => { const b = cores.children[i].firstChild; b.style.height = v + '%'; b.style.background = color(v > 90 ? '--red' : v > 70 ? '--orange' : '--accent'); cores.children[i].title = t(`Kern ${i + 1}: ${v}%`); });
-      }
     }));
   }
 
