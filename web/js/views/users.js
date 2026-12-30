@@ -52,7 +52,7 @@ function permEditor(P, init) {
         h('div', {}, h('div.group-title', {}, 'Panel-Rechte'), h('div.settings-group', {}, Object.entries(P.global).map(([k, l]) => h('div.setting', {}, h('div.s-text', {}, h('div.s-title', {}, l)), h('div.s-ctrl', {}, toggle(st.perms.has(k), (on) => (on ? st.perms.add(k) : st.perms.delete(k)))))))),
         h('div', {}, h('div.group-title', {}, 'Server-Zugriff'), h('div.settings-group', {},
           serverRow('Alle Server', st.allServers, (l) => (st.allServers = l.length ? l : null), 'Gilt auch für zukünftige Server'),
-          [...S.servers.values()].map((s) => serverRow(raw(s.name), st.servers[s.id], (l) => { if (l.length) st.servers[s.id] = l; else delete st.servers[s.id]; }, `${s.loader ? s.loader.name : s.type} ${s.mcVersion || ''}`)))),
+          [...S.servers.values()].map((s) => serverRow(raw(s.name), st.servers[s.id], (l) => { if (l.length) st.servers[s.id] = l; else delete st.servers[s.id]; }, `${s.loader ? t(s.loader.name) : s.type} ${s.mcVersion || ''}`)))),
       ]);
   }
   render();

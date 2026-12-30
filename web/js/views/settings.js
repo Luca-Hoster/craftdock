@@ -370,7 +370,11 @@ const VIEWS = {
     async function disable() {
       const r = await confirm({ title: 'Öffentlichen Zugang deaktivieren?', text: 'Das Panel ist danach nur noch lokal erreichbar.', ok: 'Deaktivieren', danger: true, check: { label: 'Tunnel & DNS-Eintrag bei Cloudflare löschen', value: false } });
       if (!r) return;
-      st = await api.post('/panel/cloudflare/disable', { removeRemote: !!r.checked }).catch((e) => { toastError(e); return st; });
+      try { st = await api.post('/panel/cloudflare/disable', { removeRemote: !!r.checked }); } catch (e) {
+        const force = e.status === 409 && (await confirm({ title: 'Bei Cloudflare nicht gelöscht', text: `${t(e.message)} ${t('Du kannst es später noch einmal versuchen oder die Zugangsdaten hier trotzdem entfernen. Tunnel und DNS-Eintrag löschst du dann selbst bei Cloudflare.')}`, ok: 'Trotzdem entfernen', danger: true }));
+        if (force) st = await api.post('/panel/cloudflare/disable', { removeRemote: true, force: true }).catch((err) => { toastError(err); return st; });
+        else { if (e.status !== 409) toastError(e); st = await api.get('/panel/cloudflare').catch(() => st); }
+      }
       render();
     }
     render();

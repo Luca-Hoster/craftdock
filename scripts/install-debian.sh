@@ -40,7 +40,7 @@ fail() { echo -e "$c_err $*"; exit 1; }
 if [[ ! -f "$HERE/app.tar.gz" && -f "$HERE/../src/index.js" ]]; then
   SRC="$(cd "$HERE/.." && pwd)"
   PKG="$(mktemp -d)"
-  ITEMS=""; for x in package.json package-lock.json src web scripts node_modules README.md CLAUDE.md; do [[ -e "$SRC/$x" ]] && ITEMS="$ITEMS $x"; done
+  ITEMS=""; for x in package.json package-lock.json src web scripts docs node_modules README.md README.de.md LICENSE CLAUDE.md; do [[ -e "$SRC/$x" ]] && ITEMS="$ITEMS $x"; done
   tar -czf "$PKG/app.tar.gz" -C "$SRC" $ITEMS
   cp "$0" "$PKG/install.sh"
   CD_SELF_PKG="$PKG" exec bash "$PKG/install.sh" "${ARGS[@]}"

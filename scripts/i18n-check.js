@@ -17,6 +17,7 @@ for (const f of files) {
   for (const [k, v] of Object.entries(o)) {
     total++;
     const issues = [];
+    if (k !== k.trim()) issues.push('Leerzeichen am Rand – der Schlüssel wird so nie gefunden'); // 1.12.3
     if (typeof v !== 'string' || !v.trim()) issues.push('leer');
     else {
       if (ph(k) !== ph(v)) issues.push(`Platzhalter ${ph(k) || '-'} → ${ph(v) || '-'}`);

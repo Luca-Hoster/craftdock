@@ -48,8 +48,11 @@ cat > /usr/local/lib/craftdock/smart.sh <<'EOF'
 set -f  # keine Platzhalter-Erweiterung beim Zerlegen der smartctl-Zeilen
 DATA="@DATA@"
 OUT="$DATA/smart.json"
-# Temporärdatei sicher im selben Ordner anlegen (mktemp = exklusiv), dann atomar umbenennen
-TMP="$(mktemp "$DATA/.smart.XXXXXX")" || exit 1
+# Der Datenordner gehört dem Panel-Benutzer: root schreibt dort nie selbst, sonst ließe sich root über eine
+# untergeschobene Verknüpfung auf fremde Dateien lenken. Sammeln in /run bzw. /tmp, ablegen als Panel-Benutzer (1.12.3)
+OWNER="$(stat -c %U "$DATA")" || exit 1
+TMP="$(mktemp)" || exit 1
+trap 'rm -f "$TMP"' EXIT
 {
   printf '{"t":%s,"virt":"%s","devices":[' "$(date +%s)" "$(systemd-detect-virt 2>/dev/null || echo none)"
   FIRST=1
@@ -67,8 +70,7 @@ TMP="$(mktemp "$DATA/.smart.XXXXXX")" || exit 1
   done
   printf ']}\n'
 } > "$TMP"
-chmod 644 "$TMP"
-mv -f "$TMP" "$OUT"
+runuser -u "$OWNER" -- /bin/sh -c 'N="$(mktemp "$2/.smart.XXXXXX")" && cat > "$N" && chmod 640 "$N" && mv -f "$N" "$1"' sh "$OUT" "$DATA" < "$TMP"
 EOF
 sed -i "s|@DATA@|$DATA|" /usr/local/lib/craftdock/smart.sh
 chown root:root /usr/local/lib/craftdock/smart.sh

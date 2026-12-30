@@ -200,7 +200,7 @@ export default async function dashboard(ctx) {
     c.stats.tps.style.color = on && st.tps != null ? `var(${tpsColor(st.tps)})` : '';
     c.stats.cpu.textContent = on || s.state === 'starting' ? num(st.cpu, 0) + '%' : '–';
     c.stats.ram.textContent = on || s.state === 'starting' ? bytes(st.mem, 0) : '–';
-    c.meta.textContent = `${s.loader ? s.loader.name : s.type} ${s.mcVersion || ''} · Port ${s.port}`;
+    c.meta.textContent = `${s.loader ? t(s.loader.name) : s.type} ${s.mcVersion || ''} · Port ${s.port}`;
     const key = s.state + '|' + (s.perms || []).join() + '|' + s.installed + '|' + !!s.updateAvailable;
     if (key !== c.key) {
       c.key = key;

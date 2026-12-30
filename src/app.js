@@ -56,6 +56,22 @@ const api = express.Router();
 // API-Antworten sind nie eine Webseite: kein Skript, kein Einbetten (Sicherheitsprüfung 1.8.0)
 api.use((req, res, next) => { res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; sandbox"); next(); });
 api.use(express.json({ limit: '2mb' }));
+// Änderungen erst als erledigt melden, wenn sie wirklich auf der Platte sind (1.12.3). Anmelden geht auch bei voller Platte,
+// sonst käme niemand mehr hinein, um aufzuräumen
+api.use((req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || /^\/auth\/(login|logout)/.test(req.path)) return next();
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    if (res.statusCode < 400 && db.pending()) {
+      try { db.flushNow(); } catch (e) {
+        res.status(507);
+        return json({ error: e.code === 'ENOSPC' ? 'Ausgeführt, aber nicht gespeichert: Der Speicherplatz ist voll. Nach einem Neustart wäre die Änderung weg.' : 'Ausgeführt, aber nicht gespeichert: Die Datenbank lässt sich nicht schreiben. Nach einem Neustart wäre die Änderung weg.' });
+      }
+    }
+    return json(body);
+  };
+  next();
+});
 api.use(mw.csrf);
 api.use(require('./core/apilive').context);
 api.get('/version', (req, res) => res.json({ version: VERSION, build: WEB_BUILD, node: process.version, platform: process.platform }));
@@ -84,6 +100,10 @@ api.use((req, res, next) => next(new HttpError(404, 'Unbekannter API-Endpunkt'))
 app.use('/api', api);
 
 // ---------- Webkarten-Proxy (BlueMap, squaremap, Dynmap) ----------
+// Die Karte kommt von einem Plugin und läuft unter derselben Adresse wie das Panel. Deshalb darf eine Kartenseite nur ihre
+// eigenen Daten laden – nie das Panel, auch nicht über Fenster oder Rahmen (1.12.3). „*:*/map/…“ passt auf jede Adresse,
+// unter der das Panel erreichbar ist (Heimnetz, Domain, Proxy). Pfade gelten nach Weiterleitungen nicht mehr, daher unten Location prüfen.
+const mapCsp = (base) => `sandbox allow-scripts allow-same-origin allow-modals allow-pointer-lock allow-downloads; default-src 'none'; script-src * 'unsafe-inline' 'unsafe-eval' data: blob:; style-src * 'unsafe-inline'; img-src * data: blob:; font-src * data:; media-src * data: blob:; connect-src *:*${base} data: blob:; worker-src *:*${base} blob:; frame-src 'none'; object-src 'none'; base-uri *:*${base}; form-action 'none'; frame-ancestors 'self'`;
 function mapProxy(publicOnly) {
   return async (req, res) => {
     const sid = req.params.sid;
@@ -98,7 +118,16 @@ function mapProxy(publicOnly) {
     const pr = http.request({ host: '127.0.0.1', port: cfg.extraPorts.map, path: target, method: req.method, headers: (() => { const hd = { ...req.headers, host: `127.0.0.1:${cfg.extraPorts.map}` }; for (const k of ['cookie', 'authorization', 'x-craftdock', 'x-setup-code']) delete hd[k]; return hd; })() }, (up) => {
       // Die Karte darf keine Cookies auf der Panel-Adresse setzen (z. B. eine fremde Sitzung unterschieben, 1.8.0)
       const hd = { ...up.headers };
-      delete hd['set-cookie'];
+      for (const k of ['set-cookie', 'service-worker-allowed', 'clear-site-data', 'content-security-policy-report-only']) delete hd[k];
+      const base = `/${publicOnly ? 'pub/' : ''}map/${sid}/`;
+      if (hd.location) {
+        let to = null;
+        try { to = new URL(hd.location, 'http://karte.invalid' + base + target.replace(/^\/+/, '')); } catch {}
+        if (to && ['127.0.0.1:' + cfg.extraPorts.map, 'localhost:' + cfg.extraPorts.map].includes(to.host)) to = new URL(base + to.pathname.slice(1) + to.search, 'http://karte.invalid');
+        if (to && to.host === 'karte.invalid' && !to.pathname.startsWith(base)) to = new URL(base + to.pathname.slice(1) + to.search, to);
+        if (to && to.host === 'karte.invalid' && to.pathname.startsWith(base)) hd.location = to.pathname + to.search; else delete hd.location;
+      }
+      hd['content-security-policy'] = mapCsp(base);
       res.writeHead(up.statusCode, hd);
       up.pipe(res);
     });
@@ -177,8 +206,8 @@ async function shutdown(code = 0) {
   server.close();
   try { await manager.shutdown(); } catch {}
   try { await cloudflare.stop(); } catch {}
-  persistAll();
-  db.flushNow();
+  try { persistAll(); } catch {}
+  try { db.flushNow(); } catch {}
   require('./core/cliops').clearPid();
   process.exit(code);
 }

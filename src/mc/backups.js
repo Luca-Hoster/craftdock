@@ -3,11 +3,11 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
-const tar = require('tar');
+const tarball = require('../core/tarball');
 const P = require('../core/paths');
 const bus = require('../core/bus');
 const db = require('../core/db');
-const { id, tarPlainOnly, dirSize } = require('../core/util');
+const { id, dirSize } = require('../core/util');
 
 const DEFAULT_EXCLUDE = ['logs', 'crash-reports', 'cache', '.craftdock/hashcache.json', '.craftdock/history', '.craftdock/events.json'];
 const MAP_EXCLUDE = ['bluemap/web/maps', 'plugins/BlueMap/web/maps', 'dynmap/web/tiles', 'plugins/dynmap/web/tiles', 'squaremap/web/tiles', 'plugins/squaremap/web/tiles'];
@@ -39,7 +39,7 @@ const cancelledError = () => Object.assign(new Error('Backup abgebrochen'), { st
 // und erst danach abgelehnt (Windows lässt offene Dateien nicht löschen)
 function packTo(file, opts, signal) {
   return new Promise((resolve, reject) => {
-    const pack = tar.c(opts, ['.']);
+    const pack = tarball.pack(opts, ['.']);
     const out = fs.createWriteStream(file);
     let failed = null;
     const stop = (e) => {
@@ -67,6 +67,7 @@ function setTask(inst, task) {
 async function create(inst, { note = '', auto = false, by = null, exclude, onStart, restoreOf } = {}) {
   if (running.has(inst.id)) throw Object.assign(new Error('Es läuft bereits ein Backup'), { status: 409 });
   if (inst.restoring && !restoreOf) throw Object.assign(new Error(BUSY), { status: 409 });
+  if (inst.removing) throw Object.assign(new Error('Der Server wird gerade gelöscht'), { status: 409 });
   const bid = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '-' + id(2);
   const file = path.join(dir(inst), bid + '.tar.gz');
   // Sofort belegen – sonst starten zwei schnelle Klicks während der Prüfungen zwei Backups
@@ -166,7 +167,7 @@ async function checkRestore(inst, bid) {
   const b = (await index(inst)).find((x) => x.id === bid);
   if (!b) throw Object.assign(new Error('Backup nicht gefunden'), { status: 404 });
   if (inst.restoring) throw Object.assign(new Error(BUSY), { status: 409 });
-  if (running.has(inst.id)) throw Object.assign(new Error('Es läuft bereits ein Backup'), { status: 409 });
+  require('./manager').assertIdle(inst, { active: true }); // Backup, Installation, Software-Wechsel oder Löschen läuft
   return b;
 }
 async function restore(inst, bid, opts = {}) {
@@ -174,7 +175,7 @@ async function restore(inst, bid, opts = {}) {
   // Ab hier bis zum Setzen kein await: Ein zweiter Klick kommt nicht mehr dazwischen (1.12.1). Solange startet der Server
   // auch nicht (instance.start) und es läuft kein anderes Backup
   inst.restoring = true;
-  const wasRunning = !!inst.proc;
+  const wasRunning = inst.active;
   let noStart = false;
   storage.inUse.add(bid);
   try {
@@ -214,7 +215,7 @@ async function doRestore(inst, b, { safety = db.data.settings.safetyBackups !== 
     await fsp.rename(inst.dir, old);
     moved = true;
     await fsp.mkdir(inst.dir, { recursive: true });
-    await tar.x({ file: path.join(dir(inst), b.file), cwd: inst.dir, filter: tarPlainOnly });
+    await tarball.unpack(path.join(dir(inst), b.file), inst.dir);
     // Ausgeschlossene Ordner (Logs etc.) vom alten Stand übernehmen
     for (const x of KEEP_ON_RESTORE) {
       if (fs.existsSync(path.join(old, x)) && !fs.existsSync(path.join(inst.dir, x))) await fsp.rename(path.join(old, x), path.join(inst.dir, x)).catch(() => {});
@@ -352,8 +353,12 @@ async function sweepOrphans() {
   let freed = 0, count = 0;
   for (const sid of await fsp.readdir(P.backups).catch(() => [])) {
     const d = path.join(P.backups, sid);
+    if (running.has(sid)) continue;
+    // Fehlt die Liste oder ist sie beschädigt, wird sie aus den Dateien neu aufgebaut – nie deswegen löschen (1.12.3)
+    if (!(await backupIndex.ensure(sid).catch(() => false))) continue;
     let list;
-    try { list = JSON.parse(await fsp.readFile(path.join(d, 'index.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') continue; list = []; }
+    try { list = JSON.parse(await fsp.readFile(path.join(d, 'index.json'), 'utf8')); } catch { continue; }
+    if (!Array.isArray(list)) continue;
     const known = new Set(list.map((b) => b.file));
     for (const f of await fsp.readdir(d).catch(() => [])) {
       if (!f.endsWith('.tar.gz') || known.has(f)) continue;

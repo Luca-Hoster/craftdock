@@ -55,7 +55,7 @@ export default async function serverView(ctx) {
     title.textContent = s.name;
     mount(iconBox, serverIcon(s, 'sm'));
     mount(statusEl, statusBadge(s.state));
-    meta.textContent = `${s.loader ? s.loader.name : s.type} ${s.mcVersion || ''}${s.build && s.build !== s.mcVersion ? ' · Build ' + String(s.build).replace(/^.*-/, '') : ''} · Port ${s.port}`;
+    meta.textContent = `${s.loader ? t(s.loader.name) : s.type} ${s.mcVersion || ''}${s.build && s.build !== s.mcVersion ? ' · Build ' + String(s.build).replace(/^.*-/, '') : ''} · Port ${s.port}`;
     mount(powerEl, powerButtons(s));
     renderLive();
   }

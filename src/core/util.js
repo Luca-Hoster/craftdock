@@ -21,7 +21,7 @@ async function fetchJson(url, { ttl = 10 * 60e3, headers = {}, text = false } = 
   if (hit && Date.now() - hit.t < ttl) return hit.v;
   let res;
   try {
-    res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
+    try { res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) }); } catch (e) { throw netError(e, url); }
     if (!res.ok) throw new Error(`HTTP ${res.status} bei ${url}`);
     const v = text ? await res.text() : await res.json();
     memCache.delete(url); memCache.set(url, { t: Date.now(), v });
@@ -36,6 +36,11 @@ async function fetchJson(url, { ttl = 10 * 60e3, headers = {}, text = false } = 
     throw e;
   }
 }
+// Aus „fetch failed“ eine verständliche Meldung machen (1.12.3)
+function netError(e, url) {
+  let host = ''; try { host = new URL(url).hostname; } catch {}
+  return Object.assign(new Error(`Keine Verbindung zu ${host} – bitte die Internetverbindung des Servers prüfen`), { offline: true, status: 503, cause: e });
+}
 function cacheFile(url) {
   return path.join(P.cache, 'http-' + crypto.createHash('sha1').update(url).digest('hex') + '.json');
 }
@@ -49,7 +54,8 @@ function diskCacheRead(url) {
 // Datei herunterladen, mit Fortschritt und optionaler Prüfsumme
 async function download(url, dest, { onProgress, sha256, sha1, sha512, headers = {}, maxBytes = 0 } = {}) {
   await fsp.mkdir(path.dirname(dest), { recursive: true });
-  const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, redirect: 'follow' });
+  let res;
+  try { res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, redirect: 'follow' }); } catch (e) { throw netError(e, url); }
   if (!res.ok) throw new Error(`Download fehlgeschlagen (HTTP ${res.status}): ${url}`);
   const total = Number(res.headers.get('content-length')) || 0;
   let done = 0;
@@ -79,6 +85,28 @@ async function download(url, dest, { onProgress, sha256, sha1, sha512, headers =
   }
   await fsp.rename(tmp, dest);
   return dest;
+}
+
+// Datei ersetzen, ohne sie je halb zu überschreiben (Platte voll, Stromausfall): daneben schreiben, dann umbenennen (1.12.3)
+async function writeAtomic(file, text) {
+  let real = file, mode;
+  try { real = await fsp.realpath(file); mode = (await fsp.stat(real)).mode; } catch {}
+  const tmp = `${real}.${id(4)}.part`; // Endung kennt das Aufräumen (leftovers.js)
+  try {
+    const fh = await fsp.open(tmp, 'w', mode);
+    try { await fh.writeFile(text); await fh.sync(); } finally { await fh.close(); }
+    for (let i = 0; ; i++) {
+      try { return await fsp.rename(tmp, real); } catch (e) {
+        // Windows: liest gerade jemand die Datei, klappt es einen Moment später
+        if (i >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+        await sleep(25);
+      }
+    }
+  } catch (e) {
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+    if (e.code === 'ENOSPC') throw Object.assign(new Error('Der Speicherplatz ist voll – nichts geändert, die bisherige Datei ist unversehrt'), { status: 507 });
+    throw e;
+  }
 }
 
 function hashFile(file, algo = 'sha1') {
@@ -199,4 +227,4 @@ function checkJvmArgs(v) {
   if (bad) throw new HttpError(403, `Diese Java-Option ist aus Sicherheitsgründen nur für Admins erlaubt: ${bad.slice(0, 60)}`);
   return s;
 }
-module.exports = { cleanVersion, cleanJavaMajor, checkJvmArgs, isBindIp, cleanBindIp, UA, id, token, sleep, fetchJson, download, hashFile, portFree, dirSize, safeJoin, tarPlainOnly, cmpVersion, HttpError };
+module.exports = { cleanVersion, cleanJavaMajor, checkJvmArgs, isBindIp, cleanBindIp, UA, id, token, sleep, fetchJson, download, writeAtomic, hashFile, portFree, dirSize, safeJoin, tarPlainOnly, cmpVersion, HttpError };

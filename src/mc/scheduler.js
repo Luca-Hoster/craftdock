@@ -187,4 +187,4 @@ function replan() {
 }
 function start() { setInterval(tick, 15e3).unref(); }
 
-module.exports = { start, run, replan, upsert, nextRun, parseCron };
+module.exports = { start, run, plan, replan, upsert, nextRun, parseCron };

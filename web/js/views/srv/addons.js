@@ -55,7 +55,7 @@ export default async function addonsTab(ctx) {
   const body = h('div');
   const restartBanner = h('div');
   const seg = segmented([{ value: 'installed', label: 'Installiert', icon: 'box' }, { value: 'featured', label: 'Empfohlen', icon: 'star' }, { value: 'discover', label: 'Entdecken', icon: 'search' }, { value: 'datapacks', label: 'Datapacks', icon: 'globe' }], view, (v) => { view = v; render(); });
-  el.append(h('div.row.wrap', {}, seg, h('span.spacer'), h('span.small.muted', {}, `${srv.loader ? srv.loader.name : ''} ${srv.mcVersion || ''} · Quelle: Modrinth`)), restartBanner, body);
+  el.append(h('div.row.wrap', {}, seg, h('span.spacer'), h('span.small.muted', {}, `${srv.loader ? t(srv.loader.name) : ''} ${srv.mcVersion || ''} · Quelle: Modrinth`)), restartBanner, body);
 
   const needRestart = () => {
     if (ctx.server().state !== 'online') return;
@@ -127,7 +127,7 @@ export default async function addonsTab(ctx) {
       const part = (title, items) => `${title} (${items.length})\n${'='.repeat(title.length + String(items.length).length + 3)}\n${items.length ? items.map(line).join('\n') : '  (keine)'}\n`;
       const txt = [
         `CraftDock – Client-Mods prüfen`,
-        `Server: ${srv.name} · ${srv.loader ? srv.loader.name : srv.type} ${srv.mcVersion || ''}`,
+        `Server: ${srv.name} · ${srv.loader ? t(srv.loader.name) : srv.type} ${srv.mcVersion || ''}`,
         `Erstellt: ${dateTime(Date.now())}`,
         `${r.total} aktive Mods geprüft · ${r.serverCount} laufen sicher auf dem Server · ${r.client.length} nur Client · ${r.unclear.length} ohne eindeutige Angabe`,
         !r.modrinthOk ? 'Hinweis: Modrinth war nicht erreichbar – nur die Angaben in den Mod-Dateien wurden geprüft.' : null,
@@ -254,7 +254,7 @@ export default async function addonsTab(ctx) {
       const verList = h('div.list');
       mount(verList, versions.length ? versions.slice(0, 25).map((v, i) => h('div.list-item', {},
         h('div.grow', {}, h('div.li-title.row', {}, v.name, i === 0 ? h('span.badge.green', {}, 'Neueste') : null, v.type !== 'release' ? h('span.badge.orange', {}, v.type) : null), h('div.li-sub', {}, `${v.loaders.join(', ')} · ${v.gameVersions.slice(-4).join(', ')} · ${dateStr(v.date)}`)),
-        can ? h('button.btn.sm', { onclick: (e) => install(p.id, v.id, e.currentTarget) }, 'Installieren') : null)) : h('div.banner.orange', {}, ic('warn'), h('div', {}, h('div.b-title', {}, 'Keine passende Version'), h('div.b-text', {}, `Für ${srv.loader ? srv.loader.name : ''} ${srv.mcVersion} gibt es keine Version dieses Projekts.`))));
+        can ? h('button.btn.sm', { onclick: (e) => install(p.id, v.id, e.currentTarget) }, 'Installieren') : null)) : h('div.banner.orange', {}, ic('warn'), h('div', {}, h('div.b-title', {}, 'Keine passende Version'), h('div.b-text', {}, `Für ${srv.loader ? t(srv.loader.name) : ''} ${srv.mcVersion} gibt es keine Version dieses Projekts.`))));
       mount(s.body,
         h('div.row.top.gap-16', {}, h('div.addon-icon', { style: { width: '72px', height: '72px', borderRadius: '16px' } }, extImg(p.icon) ? h('img', { src: extImg(p.icon) }) : ic('puzzle')),
           h('div.grow', {}, h('h2', {}, p.title), h('p.muted.mt-8', {}, p.description), h('div.row.wrap.mt-8', {}, h('span.badge', { title: 'Downloads' }, ic('download'), num(p.downloads)), h('span.badge', { title: 'Folgen' }, ic('heart'), num(p.followers)), p.license ? h('span.badge', {}, p.license) : null, (p.categories || []).slice(0, 5).map((c) => h('span.badge.accent', {}, c)))),

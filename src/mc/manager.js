@@ -181,10 +181,37 @@ async function install(inst, extra = {}) {
 
 // Software wechseln / updaten (mit automatischem Sicherheits-Backup)
 // backup: true = immer sichern, false = nie, undefined = laut Einstellung „Sicherheits-Backups"
-async function changeSoftware(inst, { type, version, build, backup }, user) {
-  if (inst.proc) throw Object.assign(new Error('Bitte den Server zuerst stoppen'), { status: 409 });
+// Während des ganzen Wechsels (auch während des Backups davor) ist der Server gesperrt – sonst liefe er am Ende doppelt (1.12.3)
+async function changeSoftware(inst, opts, user, { starting = false } = {}) {
+  assertIdle(inst, { active: starting });
   const { cleanVersion } = require('../core/util');
-  cleanVersion(version); cleanVersion(build, 'Build');
+  cleanVersion(opts.version); cleanVersion(opts.build, 'Build');
+  const slept = inst.state === 'sleeping';
+  inst.changing = true;
+  try {
+    if (slept) { await inst.stopSleeper(); inst.setState('offline'); }
+    await swapSoftware(inst, opts, user);
+  } finally {
+    inst.changing = false;
+    if (slept && inst.state === 'offline') await inst.startSleeper();
+  }
+}
+// Nichts darf laufen, was denselben Ordner benutzt. active: laufender Server ist erlaubt
+function assertIdle(inst, { active = false } = {}) {
+  const no = (m) => { throw Object.assign(new Error(m), { status: 409 }); };
+  if (inst.removing) no('Der Server wird gerade gelöscht');
+  if (inst.state === 'installing') no('Der Server wird gerade installiert – bitte warten');
+  if (inst.changing) no('Die Server-Software wird gerade gewechselt – bitte warten');
+  if (inst.restoring) no('Gerade wird ein Backup wiederhergestellt – bitte warten');
+  if (!active && inst.active) no('Bitte den Server zuerst stoppen');
+  if (require('./backups').running.has(inst.id)) no('Gerade läuft ein Backup – bitte warten oder das Backup abbrechen');
+}
+async function reinstall(inst) {
+  assertIdle(inst);
+  await inst.stopSleeper();
+  await install(inst);
+}
+async function swapSoftware(inst, { type, version, build, backup }, user) {
   const cfg = inst.cfg;
   if (backup === true || (backup === undefined && db.data.settings.safetyBackups !== false)) {
     inst.panel('Erstelle Sicherheits-Backup vor dem Software-Wechsel …');
@@ -224,8 +251,15 @@ async function applyPendingUpdate(inst) {
   if (!u) return;
   inst.panel(`Wende Update an: ${u.build} …`);
   inst.cfg.pendingUpdate = null;
-  inst.setState('offline');
-  await changeSoftware(inst, { build: u.build, backup: u.backup }, null);
+  try {
+    await changeSoftware(inst, { build: u.build, backup: u.backup }, null, { starting: true });
+  } catch (e) {
+    // Ein gescheitertes Update (z. B. kein Internet) darf den Server nicht aus lassen: weiter mit der alten Version (1.12.3)
+    db.save();
+    inst.panel(`Update fehlgeschlagen: ${e.message}`);
+    inst.panel('Der Server startet mit der bisherigen Version.');
+    notifyAll('update', `Update für ${inst.cfg.name} fehlgeschlagen`, 'Der Server startet mit der bisherigen Version. Der Grund steht in der Konsole.', { serverId: inst.id });
+  }
   inst.setState('starting');
 }
 
@@ -258,8 +292,12 @@ async function moveToTrash(src, dest, tdir) {
 
 async function remove(inst, user, { keepBackups = true } = {}) {
   // Sonst schreibt die Installation in einen neuen, unsichtbaren Ordner weiter (1.10.0)
-  if (inst.state === 'installing') throw Object.assign(new Error('Der Server wird gerade installiert – bitte warte, bis die Installation fertig ist, und lösche ihn dann.'), { status: 409 });
-  if (inst.proc) await inst.stop('delete');
+  assertIdle(inst, { active: true });
+  inst.removing = true;
+  try { await moveOut(inst, user); } finally { inst.removing = false; }
+}
+async function moveOut(inst, user) {
+  if (inst.active) await inst.stop('delete');
   inst.flushEvents();
   await inst.stopSleeper();
   const cfg = inst.cfg;
@@ -267,7 +305,7 @@ async function remove(inst, user, { keepBackups = true } = {}) {
   const tdir = path.join(TRASH, tid);
   await fsp.mkdir(tdir, { recursive: true });
   await moveToTrash(inst.dir, path.join(tdir, 'files'), tdir);
-  await fsp.writeFile(path.join(tdir, 'meta.json'), JSON.stringify({ kind: 'server', cfg, players: db.data.players[cfg.id] || {}, deletedAt: Date.now(), by: user && user.username }));
+  await fsp.writeFile(path.join(tdir, 'meta.json'), JSON.stringify({ kind: 'server', cfg, players: db.data.players[cfg.id] || {}, schedules: db.data.schedules.filter((s) => s.serverId === cfg.id), deletedAt: Date.now(), by: user && user.username }));
   // Name zu den Backups legen – sie bleiben auch nach dem endgültigen Löschen und müssen zuzuordnen sein (1.11.0)
   if (fs.existsSync(P.serverBackups(cfg.id))) await fsp.writeFile(path.join(P.serverBackups(cfg.id), 'name.json'), JSON.stringify({ name: cfg.name })).catch(() => {});
   inst.clearMonitors();
@@ -276,6 +314,18 @@ async function remove(inst, user, { keepBackups = true } = {}) {
   db.data.servers = db.data.servers.filter((s) => s.id !== cfg.id);
   db.data.schedules = db.data.schedules.filter((s) => s.serverId !== cfg.id);
   delete db.data.players[cfg.id];
+  db.save();
+  bus.emit('servers');
+}
+
+// Server ohne Papierkorb verwerfen – nur für einen Import, der nie fertig wurde
+async function discard(inst) {
+  await fsp.rm(inst.dir, { recursive: true, force: true }).catch(() => {});
+  inst.clearMonitors();
+  inst.metrics.close();
+  instances.delete(inst.id);
+  db.data.servers = db.data.servers.filter((s) => s.id !== inst.id);
+  for (const u of db.data.users) if (u.servers) delete u.servers[inst.id];
   db.save();
   bus.emit('servers');
 }
@@ -309,9 +359,12 @@ async function trashRestore(tid) {
     await fsp.rename(path.join(tdir, 'files'), P.server(cfg.id));
     db.data.servers.push(cfg);
     db.data.players[cfg.id] = meta.players || {};
+    // Zeitpläne kommen mit zurück (1.12.3). Der nächste Termin wird neu berechnet, sonst liefe sofort alles Versäumte los
+    for (const s of meta.schedules || []) if (!db.data.schedules.some((x) => x.id === s.id)) db.data.schedules.push({ ...s, nextRun: require('./scheduler').plan({ ...s, lastRun: Date.now() }) });
     db.save();
     instances.set(cfg.id, new Instance(cfg));
     bus.emit('servers');
+    bus.emit('schedules', cfg.id);
   } else if (meta.kind === 'file') {
     const inst = get(meta.serverId);
     const { safeJoin } = require('../core/util');
@@ -433,6 +486,8 @@ async function boot() {
   if (!isBindIp(db.data.settings.defaultBindIp)) { console.log(`[CraftDock] Ungültige Standard-Bind-IP „${db.data.settings.defaultBindIp}“ entfernt`); db.data.settings.defaultBindIp = ''; }
   for (const cfg of db.data.servers) if (!isBindIp(cfg.bindIp)) { console.log(`[CraftDock] ${cfg.name}: ungültige Bind-IP „${cfg.bindIp}“ entfernt`); cfg.bindIp = ''; }
   for (const cfg of db.data.servers) instances.set(cfg.id, new Instance(cfg));
+  // Abgebrochene Kopien vom Duplizieren (Panel mittendrin beendet)
+  for (const n of await fsp.readdir(P.servers).catch(() => [])) if (n.endsWith('.clone-part')) await fsp.rm(path.join(P.servers, n), { recursive: true, force: true }).catch(() => {});
   // Verwaiste Prozesse aus einem vorherigen Lauf beenden
   for (const cfg of db.data.servers) {
     if (cfg.lastPid) {
@@ -453,9 +508,14 @@ async function boot() {
     i.cfg.lastPid = i.proc ? i.proc.pid : null;
     db.save();
   });
-  const mins = Math.max(5, db.data.settings.versionRefreshMinutes || 30);
+  // Jede Minute nachsehen, damit ein geändertes Intervall sofort gilt (1.12.3)
+  let checked = Date.now();
   setTimeout(() => refreshVersions(true).catch(() => {}), 20e3);
-  setInterval(() => refreshVersions(true).catch(() => {}), mins * 60e3).unref();
+  setInterval(() => {
+    if (Date.now() - checked < Math.max(5, db.data.settings.versionRefreshMinutes || 30) * 60e3) return;
+    checked = Date.now();
+    refreshVersions(true).catch(() => {});
+  }, 60e3).unref();
   setInterval(() => trashPurge().catch(() => {}), 6 * 3600e3).unref();
   // Beim Start verwaiste Papierkorb-Reste wegräumen
   trashOrphans().then((list) => Promise.all(list.map((t) => fsp.rm(path.join(TRASH, t.id), { recursive: true, force: true })))).catch(() => {});
@@ -463,14 +523,14 @@ async function boot() {
 
 async function shutdown() {
   await Promise.all(all().map(async (i) => {
-    if (i.proc) await i.stop('panel-shutdown', 45e3).catch(() => {});
+    if (i.active) await i.stop('panel-shutdown', 45e3).catch(() => {});
     i.flushEvents();
-    await i.stopSleeper().catch(() => {});
+    await i.stopSleeper(true).catch(() => {});
   }));
 }
 
 module.exports = {
-  instances, get, all, create, install, changeSoftware, applyPendingUpdate, afterOnline, remove,
+  instances, get, all, create, install, reinstall, assertIdle, discard, changeSoftware, applyPendingUpdate, afterOnline, remove,
   trashList, trashRestore, trashFile, trashPurge, trashPurgeMany, refreshVersions, notifyAll, boot, shutdown,
   allocPort, usedPorts, publicCfg, TRASH, setTask,
 };

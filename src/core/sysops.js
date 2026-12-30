@@ -51,6 +51,18 @@ function applyPending(log = console.log) {
   return op;
 }
 
+// Abgebrochene System-Importe (data.import-<zeit>) wegräumen. Nur vor dem Start der App aufrufen, dann läuft sicher keiner (1.12.3)
+function sweepImports(log = console.log) {
+  const base = path.basename(dataDir()) + '.import-';
+  try {
+    for (const n of fs.readdirSync(parentDir())) {
+      if (!n.startsWith(base) || !/^\d{13}$/.test(n.slice(base.length))) continue;
+      fs.rmSync(path.join(parentDir(), n), { recursive: true, force: true });
+      log('[CraftDock] Rest eines abgebrochenen System-Imports gelöscht: ' + n);
+    }
+  } catch {}
+}
+
 // Alte Stände (data.reset-*, data.before-import-*, data.undone-*) auflisten
 async function oldStates() {
   const base = path.basename(dataDir());
@@ -62,4 +74,4 @@ async function oldStates() {
   return out;
 }
 
-module.exports = { schedule, applyPending, oldStates, dataDir, markerFile };
+module.exports = { schedule, applyPending, sweepImports, oldStates, dataDir, markerFile };

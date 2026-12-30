@@ -5,7 +5,7 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
-const tar = require('tar');
+const tarball = require('./tarball');
 const P = require('./paths');
 const db = require('./db');
 const bus = require('./bus');
@@ -88,16 +88,16 @@ function connect({ host, port, username, password }) {
   });
 }
 
-function exec(cmd, { sudo = true, onData, timeout = 20 * 60e3 } = {}) {
-  const conn = job.conn;
-  const needSudo = sudo && !job.isRoot;
+function exec(cmd, { sudo = true, onData, timeout = 20 * 60e3, on = job } = {}) {
+  const conn = on.conn;
+  const needSudo = sudo && !on.isRoot;
   const full = needSudo ? `sudo -S -p '' bash -c ${shq(cmd)}` : `bash -c ${shq(cmd)}`;
   return new Promise((resolve, reject) => {
     conn.exec(full, { pty: false }, (err, stream) => {
       if (err) return reject(err);
       let out = '', errOut = '';
       const t = setTimeout(() => { stream.close(); reject(new Error('Zeitüberschreitung: ' + cmd.slice(0, 80))); }, timeout);
-      if (needSudo) stream.write(job.password + '\n');
+      if (needSudo) stream.write(on.password + '\n');
       stream.on('data', (d) => { out += d; onData && onData(String(d)); });
       stream.stderr.on('data', (d) => { errOut += d; onData && onData(String(d)); });
       stream.on('close', (code) => {
@@ -126,7 +126,7 @@ function sftpPut(local, remote, onProgress) {
 async function buildPackage(withData, onProgress) {
   const out = path.join(P.tmp, `craftdock-deploy-${id(3)}.tar.gz`);
   const root = P.root;
-  const entries = ['package.json', 'package-lock.json', 'src', 'web', 'node_modules', 'scripts', 'README.md'].filter((e) => fs.existsSync(path.join(root, e)));
+  const entries = ['package.json', 'package-lock.json', 'src', 'web', 'node_modules', 'scripts', 'docs', 'README.md', 'README.de.md', 'LICENSE'].filter((e) => fs.existsSync(path.join(root, e)));
   let stagingDb = null;
   if (withData) {
     // Datenbank-Kopie für das Zielsystem anpassen (plattformspezifische Dinge zurücksetzen)
@@ -139,8 +139,8 @@ async function buildPackage(withData, onProgress) {
   }
   let n = 0;
   // 1) Programm (ohne Daten) – wird auf dem Ziel nach /opt/craftdock/app entpackt
-  await tar.c({
-    gzip: { level: 5 }, file: out, cwd: root, portable: true,
+  await tarball.packFile(out, {
+    gzip: { level: 5 }, cwd: root, portable: true,
     filter: (p) => {
       const rel = p.replace(/\\/g, '/').replace(/^\.\//, '');
       if (/node_modules\/cpu-features\/build/.test(rel)) return false;
@@ -152,11 +152,11 @@ async function buildPackage(withData, onProgress) {
 
   // 2) Daten – egal wo sie lokal liegen (Projektordner oder CRAFTDOCK_DATA) – nach /opt/craftdock/data
   //    Plattformabhängiges (Java, cloudflared), Temporäres und Laufzeit-Marker bleiben weg.
-  const SKIP_TOP = new Set(['tmp', 'java', 'bin', 'logs', 'cache', 'db.json', 'db.json.tmp', 'panel.pid', 'cli-request.json', 'cli-response.json']);
+  const SKIP_TOP = new Set(['tmp', 'java', 'bin', 'logs', 'cache', 'db.json', 'db.json.tmp', 'db.json.bak', 'db.json.bak.tmp', 'panel.pid', 'cli-request.json', 'cli-response.json']);
   const dataOut = out.replace('.tar.gz', '-data.tar.gz');
   const top = (await fsp.readdir(P.data)).filter((x) => !SKIP_TOP.has(x));
-  await tar.c({
-    gzip: { level: 5 }, file: dataOut, cwd: P.data, portable: true,
+  await tarball.packFile(dataOut, {
+    gzip: { level: 5 }, cwd: P.data, portable: true,
     filter: (p) => {
       const rel = p.replace(/\\/g, '/').replace(/^\.\//, '');
       if (/session\.lock$/.test(rel) || /\.upload-\w+$/.test(rel) || /\.part$/.test(rel)) return false;
@@ -169,7 +169,7 @@ async function buildPackage(withData, onProgress) {
   await fsp.mkdir(stageDir, { recursive: true });
   await fsp.copyFile(stagingDb, path.join(stageDir, 'db.json'));
   const dbOut = out.replace('.tar.gz', '-db.tar.gz');
-  await tar.c({ gzip: true, file: dbOut, cwd: stageDir, portable: true }, ['db.json']);
+  await tarball.packFile(dbOut, { gzip: true, cwd: stageDir, portable: true }, ['db.json']);
   await fsp.rm(stageDir, { recursive: true, force: true });
   await fsp.rm(stagingDb, { force: true });
   return { main: out, data: dataOut, db: dbOut };
@@ -208,7 +208,7 @@ async function start(opts, user) {
 async function run() {
   const t = job.target;
   let pkg = null;
-  let movedPrevious = null;
+  let movedPrevious = null, remoteTmp = null;
   try {
     // 1. Verbinden
     stepStart('connect', `${t.username}@${t.host}:${t.port}`);
@@ -280,7 +280,7 @@ async function run() {
 
     // 6. Hochladen
     stepStart('upload');
-    const remoteTmp = `/tmp/craftdock-${job.id}`;
+    remoteTmp = `/tmp/craftdock-${job.id}`;
     await exec(`mkdir -p ${remoteTmp} && chmod 700 ${remoteTmp}`, { sudo: false });
     const t0 = Date.now();
     await sftpPut(pkg.main, `${remoteTmp}/app.tar.gz`, (done, total) => {
@@ -328,6 +328,7 @@ async function run() {
     // CLI-Helfer (Passwort zurücksetzen etc.) – runuser ist auf jedem Debian vorhanden (sudo nicht immer)
     await exec(`printf '%s\\n' '#!/bin/sh' 'cd ${INSTALL_DIR}/app && exec runuser -u craftdock -- env CRAFTDOCK_DATA=${INSTALL_DIR}/data ${INSTALL_DIR}/node/bin/node src/cli.js "$@"' > /usr/local/bin/craftdock && chmod 755 /usr/local/bin/craftdock`);
     await exec(`rm -rf ${remoteTmp}`);
+    remoteTmp = null;
     stepDone('install', `Installiert in ${INSTALL_DIR}/app`);
 
     // 8. systemd
@@ -345,6 +346,7 @@ async function run() {
     // Helfer zum sicheren Herunterfahren/Neustarten des Hosts über das Panel
     await exec(`bash ${INSTALL_DIR}/app/scripts/setup-power.sh ${INSTALL_DIR}/data`).catch((e) => logLine('Hinweis: Helfer zum Herunterfahren nicht eingerichtet – ' + e.message));
     await exec(`bash ${INSTALL_DIR}/app/scripts/setup-smart.sh ${INSTALL_DIR}/data`).catch((e) => logLine('Hinweis: SSD-Überwachung nicht eingerichtet – ' + e.message));
+    await exec(`bash ${INSTALL_DIR}/app/scripts/setup-update.sh ${INSTALL_DIR}/data`).catch((e) => logLine('Hinweis: Updates über das Panel nicht eingerichtet – ' + e.message));
     stepDone('service', 'craftdock.service aktiv & startet beim Booten');
 
     // 9. Firewall
@@ -386,6 +388,10 @@ async function run() {
     const cur = job.steps.find((s) => s.state === 'running');
     if (cur) cur.state = 'error';
     logLine('✗ ' + e.message);
+    // Hochgeladenes Paket (Welten, Datenbank) nicht auf dem Ziel liegen lassen (1.12.3)
+    if (remoteTmp) {
+      try { if (!job.conn) throw new Error(); await exec(`rm -rf ${remoteTmp}`, { timeout: 60e3 }); } catch { logLine(`Hinweis: Auf dem Zielserver liegen noch Reste, bitte löschen: ${remoteTmp}`); }
+    }
     // Rückfall: vorherige Installation wiederherstellen
     if (movedPrevious && job.conn) {
       try {
@@ -408,18 +414,16 @@ async function run() {
 // Verbindung nur testen (ohne etwas zu ändern)
 async function test({ host, port, username, password }) {
   const { Client } = require('ssh2');
-  const tmpJob = { conn: null, isRoot: false, password };
-  const saved = job;
-  job = tmpJob;
+  // Eigene Verbindung, nie über „job“: ein laufender Umzug darf davon nichts merken (1.12.3)
+  const on = { conn: null, isRoot: false, password };
   try {
     const { conn, fingerprint } = await connect({ host, port, username, password });
-    tmpJob.conn = conn;
-    tmpJob.isRoot = (await exec('id -u', { sudo: false })) === '0';
-    const osr = await exec('cat /etc/os-release', { sudo: false });
-    const existing = await exec(`test -d ${INSTALL_DIR}/app && echo yes || echo no`, { sudo: false });
-    conn.end();
-    return { ok: true, fingerprint, root: tmpJob.isRoot, os: ((osr.match(/^PRETTY_NAME="?([^"\n]*)/m) || [])[1]) || '?', existing: existing === 'yes' };
-  } finally { job = saved; }
+    on.conn = conn;
+    on.isRoot = (await exec('id -u', { sudo: false, on })) === '0';
+    const osr = await exec('cat /etc/os-release', { sudo: false, on });
+    const existing = await exec(`test -d ${INSTALL_DIR}/app && echo yes || echo no`, { sudo: false, on });
+    return { ok: true, fingerprint, root: on.isRoot, os: ((osr.match(/^PRETTY_NAME="?([^"\n]*)/m) || [])[1]) || '?', existing: existing === 'yes' };
+  } finally { if (on.conn) try { on.conn.end(); } catch {} }
 }
 
 // Manuelles Paket (für Offline-/Selbstinstallation)

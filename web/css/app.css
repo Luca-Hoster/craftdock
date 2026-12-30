@@ -666,7 +666,6 @@ select.input {
 .wizard-steps { display: flex; gap: 6px; align-items: center; margin-bottom: 18px; }
 .wizard-steps .ws { flex: 1; height: 4px; border-radius: 4px; background: var(--active); transition: background var(--t-slow) var(--ease); }
 .wizard-steps .ws.on { background: var(--accent); }
-.choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 10px; }
 .choice {
   border: 0; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep-strong); border-radius: 12px; padding: 13px; cursor: pointer;
   transition: box-shadow var(--t-mid) var(--ease), background var(--t-fast); position: relative; text-align: left; display: flex; flex-direction: column; gap: 6px;
@@ -817,7 +816,6 @@ select.input {
 @media (max-width: 480px) { .theme-picks { gap: 10px; } .theme-pick .tp-img { width: min(88px, 24vw); height: auto; aspect-ratio: 88 / 58; } }
 .theme-pick.on .tp-img { box-shadow: inset 0 0 0 1px var(--sep-strong), 0 0 0 2px var(--window), 0 0 0 4px var(--accent); }
 
-.skeleton { background: linear-gradient(90deg, var(--active) 25%, var(--hover) 50%, var(--active) 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 8px; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .fade-in { animation: fadeIn var(--t-mid) var(--ease); }
 .stagger > * { animation: pageIn 0.5s var(--ease) both; }
@@ -879,30 +877,24 @@ select.input {
 .server-icon.default-icon img { image-rendering: auto; }
 
 /* Neuer Server: Spiel wählen */
-.game-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.game-pick { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 12px; cursor: pointer; text-align: left; font-weight: 600; font-size: 13.5px;
-  background: var(--card); color: var(--text); box-shadow: inset 0 0 0 1px var(--sep-strong); transition: box-shadow var(--t-mid) var(--ease), background var(--t-fast); }
-.game-pick:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sep-strong) 50%, var(--text-3)); }
-.game-pick.on { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px rgba(var(--accent-rgb), 0.14); background: color-mix(in srgb, var(--card) 92%, var(--accent) 5%); }
 
 /* Neuer-Server-Assistent: Karten erscheinen weich nacheinander (beim Öffnen, Kategorie- und Schrittwechsel) */
-.sheet .game-picks > *, .sheet .choice-grid > *, .sheet .version-list > .version-item:nth-child(-n+14) { animation: cardIn 0.5s var(--ease) both; }
-.sheet .game-picks > *:nth-child(2), .sheet .choice-grid > *:nth-child(2), .sheet .version-list > .version-item:nth-child(2) { animation-delay: 0.03s; }
-.sheet .game-picks > *:nth-child(3), .sheet .choice-grid > *:nth-child(3), .sheet .version-list > .version-item:nth-child(3) { animation-delay: 0.06s; }
-.sheet .game-picks > *:nth-child(4), .sheet .choice-grid > *:nth-child(4), .sheet .version-list > .version-item:nth-child(4) { animation-delay: 0.09s; }
-.sheet .game-picks > *:nth-child(5), .sheet .choice-grid > *:nth-child(5), .sheet .version-list > .version-item:nth-child(5) { animation-delay: 0.12s; }
-.sheet .game-picks > *:nth-child(6), .sheet .choice-grid > *:nth-child(6), .sheet .version-list > .version-item:nth-child(6) { animation-delay: 0.15s; }
-.sheet .game-picks > *:nth-child(7), .sheet .choice-grid > *:nth-child(7), .sheet .version-list > .version-item:nth-child(7) { animation-delay: 0.18s; }
-.sheet .game-picks > *:nth-child(8), .sheet .choice-grid > *:nth-child(8), .sheet .version-list > .version-item:nth-child(8) { animation-delay: 0.21s; }
-.sheet .game-picks > *:nth-child(9), .sheet .choice-grid > *:nth-child(9), .sheet .version-list > .version-item:nth-child(9) { animation-delay: 0.24s; }
-.sheet .game-picks > *:nth-child(10), .sheet .choice-grid > *:nth-child(10), .sheet .version-list > .version-item:nth-child(10) { animation-delay: 0.27s; }
-.sheet .game-picks > *:nth-child(11), .sheet .choice-grid > *:nth-child(11), .sheet .version-list > .version-item:nth-child(11) { animation-delay: 0.3s; }
-.sheet .game-picks > *:nth-child(12), .sheet .choice-grid > *:nth-child(12), .sheet .version-list > .version-item:nth-child(12) { animation-delay: 0.33s; }
-.sheet .game-picks > *:nth-child(13), .sheet .choice-grid > *:nth-child(13), .sheet .version-list > .version-item:nth-child(13) { animation-delay: 0.36s; }
-.sheet .game-picks > *:nth-child(14), .sheet .choice-grid > *:nth-child(14), .sheet .version-list > .version-item:nth-child(14) { animation-delay: 0.39s; }
-.sheet .game-picks > *:nth-child(15), .sheet .choice-grid > *:nth-child(15), .sheet .version-list > .version-item:nth-child(15) { animation-delay: 0.42s; }
-.sheet .game-picks > *:nth-child(16), .sheet .choice-grid > *:nth-child(16), .sheet .version-list > .version-item:nth-child(16) { animation-delay: 0.45s; }
-.sheet .choice-grid > *:nth-child(n+17) { animation-delay: 0.48s; }
+.sheet .version-list > .version-item:nth-child(-n+14) { animation: cardIn 0.5s var(--ease) both; }
+.sheet .version-list > .version-item:nth-child(2) { animation-delay: 0.03s; }
+.sheet .version-list > .version-item:nth-child(3) { animation-delay: 0.06s; }
+.sheet .version-list > .version-item:nth-child(4) { animation-delay: 0.09s; }
+.sheet .version-list > .version-item:nth-child(5) { animation-delay: 0.12s; }
+.sheet .version-list > .version-item:nth-child(6) { animation-delay: 0.15s; }
+.sheet .version-list > .version-item:nth-child(7) { animation-delay: 0.18s; }
+.sheet .version-list > .version-item:nth-child(8) { animation-delay: 0.21s; }
+.sheet .version-list > .version-item:nth-child(9) { animation-delay: 0.24s; }
+.sheet .version-list > .version-item:nth-child(10) { animation-delay: 0.27s; }
+.sheet .version-list > .version-item:nth-child(11) { animation-delay: 0.3s; }
+.sheet .version-list > .version-item:nth-child(12) { animation-delay: 0.33s; }
+.sheet .version-list > .version-item:nth-child(13) { animation-delay: 0.36s; }
+.sheet .version-list > .version-item:nth-child(14) { animation-delay: 0.39s; }
+.sheet .version-list > .version-item:nth-child(15) { animation-delay: 0.42s; }
+.sheet .version-list > .version-item:nth-child(16) { animation-delay: 0.45s; }
 @keyframes cardIn { from { opacity: 0; transform: translateY(10px) scale(0.985); } to { opacity: 1; transform: none; } }
 /* Schrittwechsel: Inhalt gleitet weich herein */
 .sheet .sheet-body > .fade-in { animation: stepIn var(--t-slow) var(--ease) both; }
@@ -910,16 +902,13 @@ select.input {
 
 /* ===== 1.4.3: weichere Übergänge überall ===== */
 /* Seitenwechsel: alte Seite blendet als „Geist“ über der neuen aus (app.js route) */
-.route-ghost { position: absolute; left: 0; right: 0; pointer-events: none; z-index: 2; }
 /* Wieder eingehängt würde sie ihre Einblend-Animationen neu starten (unsichtbar ab 0 %) – also anhalten */
-.route-ghost, .route-ghost * { animation: none !important; transition: none !important; }
 /* Lade-Hinweise erscheinen erst nach 0,25 s – lädt etwas schnell, blitzt kein Kringel auf */
-.row:has(> .spinner:first-child):not(.btn), .skel-wrap, tr.skel-row { animation: loadIn 0.3s var(--ease) 0.25s both; }
+.row:has(> .spinner:first-child):not(.btn) { animation: loadIn 0.3s var(--ease) 0.25s both; }
 .banner .row:has(> .spinner:first-child), .badge:has(> .spinner) { animation: none; }
 @keyframes loadIn { from { opacity: 0; } to { opacity: 1; } }
-tr.skel-row td { border-bottom-color: transparent; }
 /* Status-Punkte: Farbwechsel gleiten über (Offline → Startet → Online) */
-.status .led, .nc-led { transition: background-color var(--t-slow) var(--ease), box-shadow var(--t-slow) var(--ease); }
+.status .led { transition: background-color var(--t-slow) var(--ease), box-shadow var(--t-slow) var(--ease); }
 .status { transition: color var(--t-slow) var(--ease); }
 /* Aufklapp-Bereiche weich (Chrome/Edge 131+, sonst wie bisher) */
 @supports (interpolate-size: allow-keywords) {
@@ -934,9 +923,6 @@ tr.skel-row td { border-bottom-color: transparent; }
 .list-item .li-icon { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--active); color: var(--text-2); }
 .list-item .li-icon svg { width: 16px; height: 16px; }
 /* Fenster „passt gerade nicht / alles belegt“ im Assistenten: kompakt, Knöpfe gleich breit und mittig */
-.sheet.room-sheet { max-width: 460px; }
-.room-sheet .sheet-foot { justify-content: center; }
-.room-sheet .sheet-foot .btn { flex: 1 1 0; justify-content: center; max-width: 220px; }
 
 /* ---------- Log teilen (1.4.13) ---------- */
 .ls-note { display: flex; gap: 10px; align-items: flex-start; font-size: 12.5px; line-height: 1.5; color: var(--text-2); padding: 10px 12px; border-radius: 10px; background: var(--active); }
@@ -953,10 +939,6 @@ tr.skel-row td { border-bottom-color: transparent; }
 .player-head.sm { width: 20px; height: 20px; border-radius: 5px; font-size: 11px; }
 
 /* Spiel-Symbol (1.4.16, games.js gameMark): gezeichnet statt Buchstabe auf Farbe – ruhig wie .card-title-icon */
-.game-mark { width: 40px; height: 40px; border-radius: 10px; flex: none; display: grid; place-items: center; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--sep); color: var(--text-2); }
-.game-mark svg { width: 55%; height: 55%; }
-.game-mark.sm { width: 30px; height: 30px; border-radius: 8px; }
-.game-pick.on .game-mark { color: var(--accent-text); }
 
 /* ==========================================================================
    Ab hier: Ergänzungen von CraftDock (lokal) – 1.5.1 bis 1.6.0
@@ -1549,4 +1531,15 @@ input[type=file].input::file-selector-button { font: inherit; font-weight: 570; 
   .tz-hint .grow { flex: 1 1 0; min-width: 0; }
   .tz-hint .btn { flex: 1 0 100%; min-height: 40px; justify-content: center; }
   .tz-pick { height: min(620px, 74vh); height: min(620px, 74dvh); }
+}
+
+/* 1.12.3: Touch-Geräte – kleine Knöpfe sicher mit dem Finger treffen */
+@media (pointer: coarse) {
+  .btn.sm { height: 34px; }
+  .btn.sm.icon { width: 34px; }
+  .icon-btn { min-width: 34px; min-height: 34px; }
+  .segmented button, .segmented.sm button { height: 34px; }
+  .motd-codes button { min-width: 30px; min-height: 30px; }
+  .accent-dots { gap: 12px; }
+  .accent-dots button { width: 32px; height: 32px; }
 }

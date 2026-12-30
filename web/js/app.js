@@ -327,7 +327,7 @@ function openSpotlight() {
     q = q.trim().toLowerCase();
     const groups = [];
     const srv = S.sortedServers().filter((s) => !q || s.name.toLowerCase().includes(q) || s.type.includes(q) || (s.mcVersion || '').includes(q));
-    if (srv.length) groups.push(['Server', srv.slice(0, 6).map((s) => ({ label: s.name, sub: `${s.loader ? s.loader.name : s.type} ${s.mcVersion || ''}`, icon: 'server', state: s.state, run: () => go(`/server/${s.id}`) }))]);
+    if (srv.length) groups.push(['Server', srv.slice(0, 6).map((s) => ({ label: s.name, sub: `${s.loader ? t(s.loader.name) : s.type} ${s.mcVersion || ''}`, icon: 'server', state: s.state, run: () => go(`/server/${s.id}`) }))]);
     if (q) {
       const acts = [];
       for (const s of srv.slice(0, 3)) {

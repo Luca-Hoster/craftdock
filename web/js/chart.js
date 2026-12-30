@@ -278,5 +278,4 @@ export function ring({ value = 0, label = '', sub = '', size = 92, stroke = 9, c
 }
 
 // Farbskala für Auslastung
-export function loadColor(p) { return p > 90 ? '--red' : p > 75 ? '--orange' : p > 50 ? '--yellow' : '--green'; }
 export function tpsColor(t) { return t == null ? '--gray' : t >= 19 ? '--green' : t >= 15 ? '--yellow' : t >= 10 ? '--orange' : '--red'; }

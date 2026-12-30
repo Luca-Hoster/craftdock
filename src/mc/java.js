@@ -122,6 +122,13 @@ async function ensure(major, onLog = () => {}) {
     return await ensureExact(major, onLog);
   } catch (e) {
     if (major < 17) throw e;
+    if (e.offline) {
+      // Kein Internet heißt nicht, dass es die Version nicht gibt: höchstens etwas nehmen, das schon da ist (1.12.3)
+      const have = (await list()).filter((j) => j.major > major).sort((a, b) => a.major - b.major)[0];
+      if (!have) throw e;
+      onLog(`Java ${major} lässt sich ohne Internet nicht laden – verwende das vorhandene Java ${have.major}.`);
+      return have.path;
+    }
     const alt = await substitute(major);
     if (!alt) throw e;
     onLog(`Java ${major} ist bei Adoptium (noch) nicht verfügbar – verwende Java ${alt.major} (abwärtskompatibel).`);
@@ -158,7 +165,8 @@ async function ensureExact(major, onLog = () => {}) {
     };
     try {
       await download(url, tmpFile, { onProgress: prog });
-    } catch {
+    } catch (e) {
+      if (e.offline) throw e;
       url = url.replace('/jre/', '/jdk/');
       onLog(`Keine JRE verfügbar, versuche JDK …`);
       await download(url, tmpFile, { onProgress: prog });
@@ -171,7 +179,7 @@ async function ensureExact(major, onLog = () => {}) {
       const AdmZip = require('adm-zip');
       new AdmZip(tmpFile).extractAllTo(staging, true);
     } else {
-      await require('tar').x({ file: tmpFile, cwd: staging });
+      await require('../core/tarball').unpack(tmpFile, staging, { links: true });
     }
     await fsp.rm(tmpFile, { force: true });
     await fsp.rm(dir, { recursive: true, force: true });

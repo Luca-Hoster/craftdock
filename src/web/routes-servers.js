@@ -7,7 +7,7 @@ const zlib = require('zlib');
 const { pipeline } = require('stream/promises');
 const db = require('../core/db');
 const auth = require('../core/auth');
-const { HttpError, safeJoin, dirSize, fetchJson, id } = require('../core/util');
+const { HttpError, safeJoin, dirSize, writeAtomic, fetchJson, id } = require('../core/util');
 const { A, srv, requirePerm, reauth } = require('./mw');
 const manager = require('../mc/manager');
 const loaders = require('../mc/loaders');
@@ -76,16 +76,24 @@ r.get('/import/:id', A(async (req) => {
   return { state: job.state, error: job.error, server: job.result };
 }));
 async function importFrom(src, fileName, query, user) {
+  // Erst das Archiv prüfen, dann den Server anlegen. Geht danach etwas schief, verschwindet der halbe Server wieder (1.12.3)
+  const zip = /\.jar$/i.test(fileName) ? null : await require('../mc/extract').openChecked(src);
+  let made = null;
+  try { return await importInto(src, fileName, query, user, zip, (inst) => { made = inst; }); } catch (e) {
+    if (made) await manager.discard(made);
+    throw e;
+  } finally { if (zip) try { zip.zip.close(); } catch {} }
+}
+async function importInto(src, fileName, query, user, zip, created) {
   const name = String(query.name || 'Importierter Server').slice(0, 48);
   const cfg = await manager.create({ type: 'custom', name, eula: query.eula === '1', version: query.version || '', memoryMax: Number(query.memory) || 2048, jarUpload: 'server.jar' }, user);
   const inst = manager.get(cfg.id);
+  created(inst);
   await inst.waitFor(['offline'], 30e3);
   if (/\.jar$/i.test(fileName)) {
     await fsp.copyFile(src, path.join(inst.dir, 'server.jar'));
   } else {
-    const AdmZip = require('adm-zip');
-    const zip = new AdmZip(src);
-    zip.extractAllTo(inst.dir, true);
+    await require('../mc/extract').unzipTo(zip, inst.dir);
     // Wenn alles in einem Unterordner liegt, eine Ebene hochziehen
     const ents = await fsp.readdir(inst.dir);
     const real = ents.filter((e) => !['eula.txt', 'server.properties', '.craftdock'].includes(e));
@@ -221,12 +229,18 @@ r.delete('/:sid', json, srv('delete'), A(async (req) => {
 
 r.post('/:sid/clone', json, requirePerm('servers.create'), srv('files.read'), A(async (req) => {
   const src = req.inst;
-  if (src.proc) throw new HttpError(409, 'Bitte den Server vor dem Duplizieren stoppen');
+  if (src.active) throw new HttpError(409, 'Bitte den Server vor dem Duplizieren stoppen');
+  manager.assertIdle(src);
   const c = src.cfg;
-  const cfg = { ...structuredClone(c), id: id(4), name: String((req.body || {}).name || c.name + ' (' + require('../core/i18n').tr('Kopie') + ')').slice(0, 48), createdAt: Date.now(), ownerId: req.user.id, lastPid: null, extraPorts: {}, customPorts: [], rconPassword: require('../core/util').token(18) }; // Kopie bekommt keine eigenen Ports (wären doppelt)
+  const cfg = { ...structuredClone(c), id: id(4), name: String((req.body || {}).name || c.name + ' (' + require('../core/i18n').tr('Kopie') + ')').slice(0, 48), createdAt: Date.now(), ownerId: req.user.id, lastPid: null, extraPorts: {}, customPorts: [], sleepOnBoot: false, rconPassword: require('../core/util').token(18) }; // Kopie bekommt keine eigenen Ports (wären doppelt)
   cfg.port = await manager.allocPort(c.port + 1);
   cfg.rconPort = await manager.allocPort(35565, { avoid: [cfg.port] });
-  await fsp.cp(src.dir, P.server(cfg.id), { recursive: true });
+  // Erst unter anderem Namen kopieren: Bricht es ab, räumt der nächste Panel-Start den Rest weg (manager.boot, 1.12.3)
+  const part = P.server(cfg.id) + '.clone-part';
+  try {
+    await fsp.cp(src.dir, part, { recursive: true });
+    await fsp.rename(part, P.server(cfg.id));
+  } catch (e) { await fsp.rm(part, { recursive: true, force: true }).catch(() => {}); throw e; }
   db.data.servers.push(cfg);
   auth.grantCreated(req.user, cfg.id);
   db.save();
@@ -265,7 +279,8 @@ r.get('/:sid/console', srv('console.read'), (req, res) => {
 r.get('/:sid/metrics', srv(), (req, res) => res.json(req.inst.metrics.query(String(req.query.range || '15m'))));
 r.get('/:sid/events', srv(), (req, res) => {
   const types = req.query.types ? String(req.query.types).split(',') : null;
-  res.json(req.inst.events.filter((e) => !types || types.includes(e.type)).slice(-300));
+  const chat = auth.has(req.user, 'console.read', req.inst.id); // Chat nur mit Konsolen-Recht (1.12.3)
+  res.json(req.inst.events.filter((e) => (!types || types.includes(e.type)) && (chat || e.type !== 'chat')).slice(-300));
 });
 
 // ---------- Software ----------
@@ -276,6 +291,7 @@ r.post('/:sid/software', json, srv('settings'), A(async (req) => {
   if (type && !Object.hasOwn(loaders.byId, String(type))) throw new HttpError(400, 'Unbekannte Software');
   const { cleanVersion } = require('../core/util');
   cleanVersion(version); cleanVersion(build, 'Build');
+  manager.assertIdle(req.inst);
   auth.audit(req.user, 'server.software', { type, version, build }, req.inst.id);
   manager.changeSoftware(req.inst, { type, version, build, backup: backupChoice({ backup }) }, req.user).catch(() => {});
   return { ok: true };
@@ -289,6 +305,7 @@ r.post('/:sid/update', json, srv('settings'), A(async (req) => {
     db.save();
     return { ok: true, pending: true };
   }
+  manager.assertIdle(req.inst);
   manager.changeSoftware(req.inst, { build: u.build, backup }, req.user).then(() => { req.inst.cfg.updateAvailable = null; db.save(); }).catch(() => {});
   auth.audit(req.user, 'server.update', { build: u.build, backup: backup !== false }, req.inst.id);
   return { ok: true };
@@ -306,6 +323,7 @@ r.post('/:sid/update/dismiss', srv('settings'), A(async (req) => {
 r.post('/:sid/rollback', json, srv('settings'), A(async (req) => {
   const p = req.inst.cfg.previousSoftware;
   if (!p) throw new HttpError(400, 'Keine vorherige Version bekannt');
+  manager.assertIdle(req.inst);
   manager.changeSoftware(req.inst, { type: p.type, version: p.mcVersion, build: p.build, backup: backupChoice(req.body) }, req.user).catch(() => {});
   return { ok: true };
 }));
@@ -320,11 +338,17 @@ r.post('/:sid/fix', json, srv('settings'), A(async (req) => {
   const { type, major } = req.body || {};
   if (type === 'java') { c.javaPath = null; c.javaMajor = major === 'auto' ? null : require('../core/util').cleanJavaMajor(major); }
   else if (type === 'port') { c.port = await manager.allocPort(c.port + 1, { exceptId: c.id }); c.rconPort = await manager.allocPort(35565, { exceptId: c.id, avoid: [c.port] }); }
-  else if (type === 'ram') c.memoryMax = Math.round((c.memoryMax * 1.5) / 256) * 256;
+  else if (type === 'ram') {
+    // Dem Rechner selbst bleibt immer etwas übrig (1.12.3)
+    const total = Math.floor(require('os').totalmem() / 1048576);
+    const max = Math.floor((total - Math.max(1024, total * 0.1)) / 256) * 256;
+    if (c.memoryMax >= max) throw new HttpError(400, 'Mehr RAM geht nicht – der Rechner hat nicht mehr');
+    c.memoryMax = Math.min(max, Math.round((c.memoryMax * 1.5) / 256) * 256);
+  }
   else if (type === 'eula') c.eula = true;
   else if (type === 'jvm') { c.jvmArgs = ''; c.flags = 'aikar'; }
   else if (type === 'none') { /* nur Hinweis ausblenden */ }
-  else if (type === 'reinstall') { manager.install(i).catch(() => {}); db.save(); return { ok: true }; }
+  else if (type === 'reinstall') { manager.assertIdle(i); manager.reinstall(i).catch(() => {}); db.save(); return { ok: true }; }
   else if (type === 'disableMod') {
     // Vom Crash-Doktor erkannter Client-Mod: umkehrbar deaktivieren (Recht "addons" nötig, Server muss aus sein)
     if (!auth.has(req.user, 'addons', i.id)) throw new HttpError(403, 'Dafür brauchst du das Recht „Mods & Plugins installieren"');
@@ -438,7 +462,7 @@ r.put('/:sid/files/write', json, srv('files.write'), A(async (req) => {
   let text = String(content ?? '');
   // Maskiertes RCON-Passwort beim Speichern durch das echte ersetzen
   if (isSecretFile(req.inst, abs)) text = text.replace(/^rcon\.password=.*$/m, `rcon.password=${req.inst.cfg.rconPassword}`);
-  await fsp.writeFile(abs, text);
+  await writeAtomic(abs, text);
   auth.audit(req.user, 'files.write', { path: rel }, req.inst.id);
   return { ok: true, mtime: (await fsp.stat(abs)).mtimeMs };
 }));
@@ -613,9 +637,14 @@ r.post('/:sid/files/rename', json, srv('files.write'), A(async (req) => {
 r.post('/:sid/files/copy', json, srv('files.write'), A(async (req) => {
   const from = safeJoin(req.inst.dir, req.body.from);
   let to = safeJoin(req.inst.dir, req.body.to);
-  if (fs.existsSync(to)) to += ' (' + require('../core/i18n').tr('Kopie') + ')';
-  await fsp.cp(from, to, { recursive: true });
-  return { ok: true };
+  // „name (Kopie).txt“, dann „name (Kopie 2).txt“ … – nie eine vorhandene Kopie überschreiben (1.12.3)
+  if (fs.existsSync(to)) {
+    const dir = path.dirname(to), isDir = (await fsp.stat(to)).isDirectory(), word = require('../core/i18n').tr('Kopie');
+    const ext = isDir ? '' : (/\.tar\.gz$/i.exec(to) || [path.extname(to)])[0], base = path.basename(to).slice(0, path.basename(to).length - ext.length);
+    for (let n = 1; fs.existsSync(to); n++) to = path.join(dir, `${base} (${word}${n > 1 ? ' ' + n : ''})${ext}`);
+  }
+  await fsp.cp(from, to, { recursive: true, force: false, errorOnExist: true });
+  return { ok: true, name: path.basename(to) };
 }));
 r.post('/:sid/files/delete', json, srv('files.write'), A(async (req) => {
   const paths = [].concat(req.body.paths || []);
@@ -900,7 +929,8 @@ r.get('/:sid/worlds', srv('view'), A(async (req) => {
 r.post('/:sid/worlds/reset', json, srv('files.write'), A(async (req) => {
   const i = req.inst;
   reauth(req, (req.body || {}).password);
-  const wasRunning = !!i.proc;
+  manager.assertIdle(i, { active: true });
+  const wasRunning = i.active;
   if (wasRunning) await i.stop('world-reset');
   const p = await props.read(path.join(i.dir, 'server.properties'));
   if (p['level-name'] && !props.isLevelName(p['level-name'])) throw new HttpError(400, 'Ungültiger Weltname in server.properties – bitte zuerst einen einfachen Ordnernamen eintragen');

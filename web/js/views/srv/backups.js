@@ -34,7 +34,7 @@ export default async function backupsTab(ctx) {
       h('div.card-title-icon', { style: { background: b.auto ? 'var(--gray)' : 'var(--orange)' } }, ic(b.locked ? 'lock' : 'backup')),
       h('div.grow', { style: { minWidth: 0 } },
         h('div.li-title.row', {}, dateTime(b.created), b.auto ? h('span.badge', {}, 'Automatisch') : null, b.locked ? h('span.badge.yellow', {}, ic('lock'), 'Gesperrt') : null),
-        h('div.li-sub.ellipsis', {}, [b.note, `${bytes(b.size)}`, b.files ? t(`${b.files} Dateien`) : null, b.duration ? duration(b.duration, true) : null, ver, b.by ? t(`von ${b.by}`) : null].filter(Boolean).join(' · '))),
+        h('div.li-sub.ellipsis', {}, [b.found ? t('Wiedergefunden (die Liste der Backups fehlte)') : b.note, `${bytes(b.size)}`, b.files ? t(`${b.files} Dateien`) : null, b.duration ? duration(b.duration, true) : null, ver, b.by ? t(`von ${b.by}`) : null].filter(Boolean).join(' · '))),
       h('button.btn.sm', { onclick: () => restore(b) }, ic('history'), 'Wiederherstellen'),
       h('button.icon-btn', { onclick: (e) => menu(e.currentTarget, [
         { label: 'Herunterladen', icon: 'download', onClick: () => { location.href = `/api/servers/${sid}/backups/${b.id}/download`; } },

@@ -200,10 +200,19 @@ class Instance {
 
   // ---------- Start / Stop ----------
   async start(by = 'panel') {
-    if (['starting', 'online', 'stopping', 'installing'].includes(this.state)) throw new Error('Server läuft bereits oder ist beschäftigt');
+    if (this.launching || ['starting', 'online', 'stopping', 'installing'].includes(this.state)) throw new Error('Server läuft bereits oder ist beschäftigt');
     if (this.restoring) throw Object.assign(new Error('Gerade wird ein Backup wiederhergestellt – bitte warten'), { status: 409 });
+    if (this.changing) throw Object.assign(new Error('Die Server-Software wird gerade gewechselt – bitte warten'), { status: 409 });
+    if (this.removing) throw Object.assign(new Error('Der Server wird gerade gelöscht'), { status: 409 });
     if (!this.cfg.launch) throw new Error('Server-Software ist noch nicht installiert');
-    await this.stopSleeper();
+    clearTimeout(this.restartT); this.restartT = null;
+    // Bis der Prozess läuft, gibt es nichts zu stoppen: stop() setzt dann abortStart, und der Start hört an der nächsten Stelle auf (1.12.3)
+    this.launching = true;
+    this.abortStart = false;
+    let launched;
+    this.launchDone = new Promise((r) => { launched = r; });
+    const halt = () => { if (this.abortStart) throw Object.assign(new Error('Start abgebrochen'), { aborted: true }); };
+    await this.stopSleeper().catch(() => {});
     this.setState('starting');
     this.stopReason = null;
     this.tpsUnsupported = false;
@@ -219,9 +228,12 @@ class Instance {
     Object.assign(this.stats, { tps: null, mspt: null, players: 0, ping: null, ioR: null, ioW: null });
     try {
       await this.prepare();
+      halt();
       if (this.cfg.pendingUpdate) await require('./manager').applyPendingUpdate(this);
+      halt();
       if (this.cfg.javaPath && !fs.existsSync(this.cfg.javaPath) && this.cfg.javaPath !== 'java') { this.panel('Gespeicherter Java-Pfad existiert nicht mehr – nutze automatische Java-Verwaltung.'); this.cfg.javaPath = null; db.save(); }
       const javaBin = await java.resolveFor(this.cfg, (m) => this.panel(m));
+      halt();
       const args = this.buildArgs();
       // CPU-Kerne begrenzen (1.7.5): auf Linux per taskset, sonst unverändert
       const run = require('./cpulimit').wrap(this, javaBin, args);
@@ -250,9 +262,12 @@ class Instance {
       // Fallback: falls "Done" nie erkannt wird, nach 5 min trotzdem als online werten, wenn Port antwortet
       this.timers.push(setTimeout(() => this.state === 'starting' && this.checkOnlineByPing(), 30e3));
     } catch (e) {
-      this.panel('Start fehlgeschlagen: ' + e.message);
+      this.panel(e.aborted ? 'Start abgebrochen' : 'Start fehlgeschlagen: ' + e.message);
       this.setState('offline');
-      throw e;
+      if (!e.aborted) throw e;
+    } finally {
+      this.launching = false;
+      launched();
     }
   }
 
@@ -352,7 +367,7 @@ class Instance {
       this.event('stop', { code, reason: this.stopReason });
       this.setState('offline');
       if (this.stopReason === 'sleep') this.startSleeper();
-      if (this.stopReason === 'restart') { this.stopReason = null; setTimeout(() => this.start('restart').catch(() => {}), 1500); }
+      if (this.stopReason === 'restart') { this.stopReason = null; this.restartT = setTimeout(() => { this.restartT = null; this.start('restart').catch(() => {}); }, 1500); }
       return;
     }
     // Absturz
@@ -390,10 +405,25 @@ class Instance {
     if (['bungeecord', 'waterfall'].includes(this.cfg.type)) return 'end';
     return 'stop';
   }
+  // Läuft der Server oder ist er gerade auf dem Weg dahin (Start läuft an, Neustart steht an)?
+  get active() { return !!(this.proc || this.launching || this.restartT); }
   async stop(reason = 'manual', timeoutMs = 90e3) {
+    clearTimeout(this.restartT); this.restartT = null; // Neustart zwischen „aus“ und „an“
+    if (this.launching && !this.proc) {
+      if (!this.abortStart) this.panel('Start wird abgebrochen …');
+      this.abortStart = true;
+      return this.launchDone;
+    }
     if (this.state === 'sleeping') { await this.stopSleeper(); this.setState('offline'); return; }
     if (!this.proc) { if (this.state === 'crashed') this.setState('offline'); return; }
-    if (this.state === 'stopping') return this.waitFor(['offline', 'crashed']);
+    if (this.state === 'stopping') {
+      // Der letzte Wunsch zählt: „Stopp“ nach „Neustart“ lässt den Server aus (1.12.3) und umgekehrt
+      if (reason !== 'restart' && ['restart', 'sleep'].includes(this.stopReason)) {
+        if (this.stopReason === 'restart') this.panel('Neustart abgebrochen – der Server bleibt aus');
+        this.stopReason = reason;
+      } else if (reason === 'restart' && ['manual', 'schedule'].includes(this.stopReason)) this.stopReason = reason;
+      return this.waitFor(['offline', 'crashed']);
+    }
     this.stopReason = reason;
     this.setState('stopping');
     this.panel('Stoppe Server …');
@@ -406,7 +436,7 @@ class Instance {
     clearTimeout(t);
   }
   kill() {
-    if (!this.proc) return;
+    if (!this.proc) { if (this.launching || this.restartT) this.stop('kill').catch(() => {}); return; }
     this.stopReason = 'kill';
     this.panel('Prozess wird hart beendet (Kill).');
     this.proc.kill('SIGKILL');
@@ -620,12 +650,15 @@ class Instance {
           this.start('wake-on-join').catch(() => {});
         },
       });
+      this.cfg.sleepOnBoot = true; // nach einem Neustart des Panels weiterschlafen (und per Beitritt aufwachen)
+      db.save();
       this.setState('sleeping');
     } catch (e) {
       this.panel('Schlafmodus-Listener konnte nicht starten: ' + e.message);
     }
   }
-  async stopSleeper() {
+  async stopSleeper(keep = false) {
+    if (!keep && this.cfg.sleepOnBoot) { this.cfg.sleepOnBoot = false; db.save(); }
     if (!this.sleeper) return;
     await new Promise((r) => this.sleeper.close(() => r()));
     this.sleeper = null;

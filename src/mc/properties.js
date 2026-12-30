@@ -27,7 +27,7 @@ async function read(file) {
 
 async function update(file, changes) {
   let text = '';
-  try { text = await fsp.readFile(file, 'utf8'); } catch {}
+  try { text = await fsp.readFile(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; } // nicht lesbar ist nicht leer
   const lines = text ? text.split(/\r?\n/) : ['#Minecraft server properties'];
   if ('level-name' in changes && !isLevelName(String(changes['level-name']))) throw Object.assign(new Error('Ungültiger Weltname – nur ein Ordnername ohne / \\ : oder ..'), { status: 400 });
   for (const k of Object.keys(changes)) if (!KEY_RE.test(k)) throw Object.assign(new Error(`Ungültiger Eintrag in server.properties: ${k.slice(0, 40)}`), { status: 400 });
@@ -49,7 +49,7 @@ async function update(file, changes) {
   for (let n = lines.length - 1; n >= 0; n--) if (lines[n] === null) lines.splice(n, 1);
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
   for (const [k, v] of Object.entries(left)) lines.push(`${k}=${escape(v)}`);
-  await fsp.writeFile(file, lines.join('\n') + '\n');
+  await require('../core/util').writeAtomic(file, lines.join('\n') + '\n');
 }
 
 // Metadaten für den grafischen Editor

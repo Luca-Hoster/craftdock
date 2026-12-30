@@ -9,7 +9,7 @@ const zlib = require('zlib');
 const { pipeline } = require('stream/promises');
 const { Transform } = require('stream');
 const yauzl = require('yauzl');
-const { safeJoin, tarPlainOnly, HttpError } = require('../core/util');
+const { safeJoin, HttpError } = require('../core/util');
 
 const MIN_GB = 2, MAX_GB = 10, DEFAULT_GB = 10;
 const GB = 1024 ** 3;
@@ -75,6 +75,27 @@ async function check(inst, abs, dest) {
   return { kind, total, count, entries, zip, limit };
 }
 
+// Für den Server-Import: Archiv prüfen, bevor etwas angelegt wird. Liest nur das Inhaltsverzeichnis, geht also auch über 2 GB (1.12.3)
+async function openChecked(abs) {
+  let zip, entries;
+  try { zip = await openZip(abs); entries = await zipEntries(zip); } catch (e) {
+    try { zip.close(); } catch {}
+    throw new HttpError(400, 'ZIP-Datei ist beschädigt oder unvollständig: ' + e.message);
+  }
+  const total = entries.reduce((a, e) => a + (e.uncompressedSize || 0), 0);
+  const free = await freeBytes(require('../core/paths').servers);
+  if (total + 512 * 1048576 > free) { zip.close(); throw new HttpError(507, `Nicht genug Speicherplatz: benötigt ${fmt(total)}, frei sind ${fmt(free)}.`); }
+  return { zip, entries };
+}
+async function unzipTo({ zip, entries }, dest) {
+  for (const e of entries) {
+    const target = safeJoin(dest, e.fileName);
+    if (e.fileName.endsWith('/')) { await fsp.mkdir(target, { recursive: true }); continue; }
+    await fsp.mkdir(path.dirname(target), { recursive: true });
+    await pipeline(await entryStream(zip, e), fs.createWriteStream(target));
+  }
+}
+
 // Startet das Entpacken im Hintergrund (nach erfolgreicher Prüfung)
 function start(inst, abs, dest, info, { setTask, by }) {
   running.add(inst.id);
@@ -107,14 +128,15 @@ function start(inst, abs, dest, info, { setTask, by }) {
       } else if (info.kind === 'tar') {
         // Gesamtgröße vorab ermitteln (Grenze + Platz), dann entpacken; Fortschritt über gelesene Archiv-Bytes
         progress('Prüfe Archiv …', true);
-        let total = 0;
-        await require('tar').t({ file: abs, filter: tarPlainOnly, onentry: (en) => { total += en.size || 0; files++; } });
+        const tarball = require('../core/tarball');
+        const m = await tarball.measure(abs), total = m.total;
+        files = m.files;
         if (total > info.limit) throw new Error(`Das Archiv ist entpackt ${fmt(total)} groß – erlaubt sind höchstens ${limitGB(inst.cfg)} GB (Einstellungen → Dateien)`);
         const free = await freeBytes(dest);
         if (total + 512 * 1048576 > free) throw new Error(`Nicht genug Speicherplatz: benötigt ${fmt(total)}, frei sind ${fmt(free)}`);
         const size = (await fsp.stat(abs)).size;
         info.total = size; // Fortschritt = Anteil des gelesenen Archivs
-        await pipeline(fs.createReadStream(abs), counter((n) => { done += n; progress(`${Math.round((done / size) * 100)} % gelesen`); }), require('tar').x({ cwd: dest, filter: tarPlainOnly }));
+        await tarball.unpack(abs, dest, { onBytes: (n) => { done += n; progress(`${Math.round((done / size) * 100)} % gelesen`); } });
       } else {
         const out = abs.replace(/\.gz$/i, '');
         try {
@@ -135,4 +157,4 @@ function start(inst, abs, dest, info, { setTask, by }) {
   })();
 }
 
-module.exports = { check, start, limitGB, MIN_GB, MAX_GB, DEFAULT_GB };
+module.exports = { check, start, openChecked, unzipTo, limitGB, MIN_GB, MAX_GB, DEFAULT_GB };

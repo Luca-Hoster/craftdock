@@ -129,6 +129,7 @@ const grantAll = (user, list) => {
 // Nicht-Admins dürfen keine Admins bearbeiten/löschen und ihre eigenen Rechte nicht ändern
 function guardTarget(req, u, b = {}) {
   if (auth.isAdmin(u) && !auth.isAdmin(req.user)) throw new HttpError(403, 'Nur Admins können Admins bearbeiten');
+  if (u.id !== req.user.id && !auth.covers(req.user, u)) throw new HttpError(403, 'Dieses Konto hat mehr Rechte als du – nur ein Admin kann es ändern oder löschen');
   if (u.id === req.user.id && !auth.isAdmin(req.user) && ['role', 'perms', 'servers', 'allServers'].some((k) => k in b)) {
     throw new HttpError(403, 'Eigene Rechte kann nur ein Admin ändern');
   }
@@ -144,8 +145,6 @@ r.patch('/users/:uid', json, requirePerm('users.manage'), A(async (req) => {
   const b = req.body || {};
   if (u.role === 'owner' && req.user.role !== 'owner') throw new HttpError(403, 'Der Besitzer kann nur von sich selbst bearbeitet werden');
   guardTarget(req, u, b);
-  // Vor jeder Änderung prüfen: über ein fremdes Konto darf niemand an mehr Rechte kommen (1.10.0)
-  if (b.resetPassword && u.id !== req.user.id) { if (!auth.covers(req.user, u)) throw new HttpError(403, 'Dieses Konto hat mehr Rechte als du – nur ein Admin kann das Passwort zurücksetzen'); }
   if (b.role && u.role !== 'owner') {
     if (!['admin', 'member'].includes(b.role)) throw new HttpError(400, 'Ungültige Rolle');
     if (b.role === 'admin' && !auth.isAdmin(req.user)) throw new HttpError(403, 'Nur Admins können Admins ernennen');
@@ -207,6 +206,7 @@ r.post('/users/:uid/transfer-owner', json, A(async (req) => {
   reauth(req, req.body.password);
   const u = db.data.users.find((x) => x.id === req.params.uid);
   if (!u || u.id === req.user.id) throw new HttpError(400, 'Ungültiger Benutzer');
+  if (u.disabled) throw new HttpError(400, 'Dieses Konto ist gesperrt – bitte zuerst entsperren');
   u.role = 'owner'; req.user.role = 'admin';
   db.save();
   auth.audit(req.user, 'users.transferOwner', { to: u.username });
@@ -393,7 +393,7 @@ r.post('/cloudflare/setup', json, requireAdmin, A(async (req) => {
   return result;
 }));
 r.post('/cloudflare/disable', json, requireAdmin, A(async (req) => {
-  await cloudflare.disable({ removeRemote: !!req.body.removeRemote });
+  await cloudflare.disable({ removeRemote: !!req.body.removeRemote, force: !!req.body.force });
   auth.audit(req.user, 'cloudflare.disable', { removeRemote: !!req.body.removeRemote });
   return cloudflare.publicStatus();
 }));
@@ -424,7 +424,7 @@ r.get('/deploy/package', requireAdmin, A(async (req, res) => {
     if (pkg.data) { await fsp.rename(pkg.data, path.join(stage, 'data.tar.gz')); await fsp.rename(pkg.db, path.join(stage, 'db.tar.gz')); }
     res.setHeader('Content-Type', 'application/x-tar');
     res.setHeader('Content-Disposition', `attachment; filename="craftdock-installer${withData ? '-mit-daten' : ''}-${new Date().toISOString().slice(0, 10)}.tar"`);
-    await pipeline(require('tar').c({ cwd: stage, portable: true, gzip: false }, await fsp.readdir(stage)), res);
+    await pipeline(require('../core/tarball').pack({ cwd: stage, portable: true, gzip: false }, await fsp.readdir(stage)), res);
   } finally {
     await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});
   }
@@ -438,11 +438,10 @@ r.get('/export', requireAdmin, A(async (req, res) => {
   db.flushNow();
   res.setHeader('Content-Type', 'application/gzip');
   res.setHeader('Content-Disposition', `attachment; filename="craftdock-system-${new Date().toISOString().slice(0, 10)}.tar.gz"`);
-  const tar = require('tar');
   const includeBackups = req.query.backups === '1';
-  const stream = tar.c({ gzip: true, cwd: P.data, portable: true, filter: (p) => {
+  const stream = require('../core/tarball').pack({ gzip: true, cwd: P.data, portable: true, filter: (p) => {
     const n = p.replace(/\\/g, '/').replace(/^\.\//, '');
-    if (EXPORT_SKIP.test(n) || /session\.lock$/.test(n) || n.endsWith('.tmp')) return false;
+    if (EXPORT_SKIP.test(n) || /session\.lock$/.test(n) || n.endsWith('.tmp') || n === 'db.json.bak') return false;
     if (!includeBackups && /^backups\/.+\.tar\.gz$/.test(n)) return false;
     return true;
   } }, (await fsp.readdir(P.data)).filter((x) => !EXPORT_SKIP.test(x)));
@@ -454,7 +453,7 @@ async function handleImport(req) {
   const dir = sysops.dataDir() + '.import-' + Date.now();
   await fsp.mkdir(dir, { recursive: true });
   try {
-    await pipeline(req, require('tar').x({ cwd: dir, filter: require('../core/util').tarPlainOnly }));
+    await require('../core/tarball').unpack(req, dir);
     if (!fs.existsSync(path.join(dir, 'db.json'))) throw new HttpError(400, 'Ungültiges System-Archiv (keine db.json gefunden)');
     const j = JSON.parse(await fsp.readFile(path.join(dir, 'db.json'), 'utf8'));
     for (const s of j.servers || []) { s.javaPath = null; s.lastPid = null; }
