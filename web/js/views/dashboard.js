@@ -78,7 +78,7 @@ export default async function dashboard(ctx) {
     const tempRing = ring({ value: 0, size: 84, stroke: 9, color: '--green' });
     const info = h('div.col.gap-4.small');
     // Live-Zeilen der Host-Karte (werden bei jedem System-Update gesetzt)
-    const lv = {}; const lrow = (k, label) => { lv[k] = h('b.tnum', {}, '–'); return h('div.row', {}, h('span.muted.grow', {}, label), lv[k]); };
+    const lv = {}; const lrow = (k, label) => { lv[k] = h('b.tnum', {}, '–'); return h('div.row.kv-row', {}, h('span.muted.grow', {}, label), lv[k]); };
     const liveInfo = h('div.col.gap-4.small', { style: { marginTop: '6px', paddingTop: '8px', borderTop: '0.5px solid var(--sep)' } },
       lrow('cpu', 'CPU-Auslastung'), lrow('mhz', 'Takt'), lrow('temp', 'CPU-Temperatur'), lrow('ram', 'Arbeitsspeicher'), lrow('swap', 'Auslagerung (Swap)'), lrow('disk', 'Speicher (Daten)'), lrow('load', 'Last (1/5/15 Min)'));
     const ringBox = (r, label) => h('div.col', { style: { alignItems: 'center', gap: '2px' } }, r, h('span.tiny.muted', {}, label));
@@ -89,13 +89,13 @@ export default async function dashboard(ctx) {
     const diskBody = h('div.col.gap-12', {}, h('div.small.muted', {}, 'Lade …'));
     const seg = segmented([{ value: '15m', label: '15 Min' }, { value: '1h', label: '1 Std' }, { value: '6h', label: '6 Std' }, { value: '24h', label: '24 Std' }, { value: '7d', label: '7 Tage' }], range.v, (v) => { range.v = v; loadHist(); }, { small: true });
     page.append(
-      h('div.row.mt-24', { style: { marginBottom: '12px' } }, h('h2.grow', {}, 'System'), seg),
+      h('div.row.range-row.mt-24', { style: { marginBottom: '12px' } }, h('h2.grow', {}, 'System'), seg),
       h('div.grid.c3.stagger', {},
         cpu.el,
         h('div.card', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--gray)' } }, ic('info')), h('h3', {}, 'Host')), h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px 6px', justifyItems: 'center', marginBottom: '12px' } }, ringBox(cpuRing, 'CPU'), ringBox(tempRing, 'CPU-Temperatur'), ringBox(memRing, 'Arbeitsspeicher'), ringBox(diskRing, 'Speicher')), info, liveInfo),
-        h('div.card.span-2', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--purple)' } }, ic('memory')), h('h3.grow', {}, 'Arbeitsspeicher'), memNow), memBox),
-        h('div.card', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--teal)' } }, ic('network')), h('h3.grow', {}, 'Netzwerk'), netNow), netBox, h('div.mt-8', {}, netLegend)),
-        h('div.card.span-2', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--indigo)' } }, ic('disk')), h('h3.grow', {}, 'Datenträger-I/O'), ioNow), ioBox, h('div.mt-8.chart-legend', {}, h('span', {}, h('i', { style: { background: 'var(--teal)' } }), 'Lesen'), h('span', {}, h('i', { style: { background: 'var(--pink)' } }), 'Schreiben'))),
+        h('div.card.span-2', {}, h('div.card-head.wraps', {}, h('div.card-title-icon', { style: { background: 'var(--purple)' } }, ic('memory')), h('h3.grow', {}, 'Arbeitsspeicher'), memNow), memBox),
+        h('div.card', {}, h('div.card-head.wraps', {}, h('div.card-title-icon', { style: { background: 'var(--teal)' } }, ic('network')), h('h3.grow', {}, 'Netzwerk'), netNow), netBox, h('div.mt-8', {}, netLegend)),
+        h('div.card.span-2', {}, h('div.card-head.wraps', {}, h('div.card-title-icon', { style: { background: 'var(--indigo)' } }, ic('disk')), h('h3.grow', {}, 'Datenträger-I/O'), ioNow), ioBox, h('div.mt-8.chart-legend', {}, h('span', {}, h('i', { style: { background: 'var(--teal)' } }), 'Lesen'), h('span', {}, h('i', { style: { background: 'var(--pink)' } }), 'Schreiben'))),
         h('div.card', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: 'var(--green)' } }, ic('disk')), h('h3.grow', {}, 'Datenträger')), diskBody)));
     const memChart = new LineChart(memBox, [{ key: 'memUsed', label: 'Belegt', color: '--purple', format: (v) => bytes(v) }], { yFormat: (v) => bytes(v, 0) });
     const netChart = new LineChart(netBox, [{ key: 'rx', label: 'Empfangen', color: '--teal', format: (v) => bytes(v) + '/s' }, { key: 'tx', label: 'Gesendet', color: '--pink', format: (v) => bytes(v) + '/s' }], { yFormat: (v) => bytes(v, 0) });

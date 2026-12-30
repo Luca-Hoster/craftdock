@@ -127,6 +127,14 @@ code, .mono { font-family: var(--mono); font-size: 0.9em; }
 .grow { flex: 1; min-width: 0; }
 .row { display: flex; align-items: center; gap: 8px; }
 .row.wrap { flex-wrap: wrap; }
+/* Überschrift + Zeitauswahl: passt beides nicht nebeneinander, rutscht die Auswahl in die nächste Zeile (1.12.5) */
+.range-row { flex-wrap: wrap; row-gap: 10px; }
+.range-row > .grow { flex: 1 1 auto; }
+.range-row > .segmented { max-width: 100%; }
+/* Beschriftung + Wert: wird es eng, rutscht der Wert rechtsbündig in die nächste Zeile, statt über der Beschriftung zu liegen */
+.kv-row { flex-wrap: wrap; row-gap: 0; }
+.kv-row > .grow { flex: 1 1 auto; }
+.kv-row > b { margin-left: auto; max-width: 100%; text-align: right; }
 .row.top { align-items: flex-start; }
 .col { display: flex; flex-direction: column; gap: 8px; }
 .spacer { flex: 1; }

@@ -184,7 +184,7 @@ export default async function overview(ctx) {
   const renderIoNow = () => { const st = s().stats || {}; ioNow.textContent = s().state === 'online' && st.ioR != null ? `↓ ${bytes(st.ioR)}/s  ↑ ${bytes(st.ioW)}/s` + (st.ioWriteTotal != null ? t(` · seit Start ${bytes(st.ioReadTotal)} gelesen, ${bytes(st.ioWriteTotal)} geschrieben`) : '') : ''; };
   const chartCard = (t, ico, col, c, extra) => h('div.card', {}, h('div.card-head', {}, h('div.card-title-icon', { style: { background: `var(${col})` } }, ic(ico)), h('h3.grow', {}, t), extra || null), c.box);
   el.append(
-    h('div.row', {}, h('h2.grow', {}, 'Verlauf'), segmented([{ value: '15m', label: '15 Min' }, { value: '1h', label: '1 Std' }, { value: '6h', label: '6 Std' }, { value: '24h', label: '24 Std' }, { value: '7d', label: '7 Tage' }], range.v, (v) => { range.v = v; load(); }, { small: true })),
+    h('div.row.range-row', {}, h('h2.grow', {}, 'Verlauf'), segmented([{ value: '15m', label: '15 Min' }, { value: '1h', label: '1 Std' }, { value: '6h', label: '6 Std' }, { value: '24h', label: '24 Std' }, { value: '7d', label: '7 Tage' }], range.v, (v) => { range.v = v; load(); }, { small: true })),
     h('div.grid.c2', {},
       chartCard('Tickrate', 'activity', '--green', cTps, h('div.chart-legend', {}, h('span', {}, h('i', { style: { background: 'var(--green)' } }), 'TPS'), h('span', {}, h('i', { style: { background: 'var(--orange)' } }), 'MSPT'))),
       chartCard('Prozessor', 'cpu', '--accent', cCpu), chartCard('Arbeitsspeicher', 'memory', '--purple', cRam), chartCard('Spieler', 'users', '--indigo', cPl)),
